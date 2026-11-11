@@ -100,6 +100,31 @@ function LoadFailed() {
   );
 }
 
+/** Covers the screen while Claude builds the plan, so it is obvious something is happening. */
+function PlanningOverlay() {
+  const planning = useApp((s) => s.planning);
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    if (!planning) return;
+    setSecs(0);
+    const id = setInterval(() => setSecs((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [planning]);
+  if (!planning) return null;
+  const stage =
+    secs < 4 ? 'Reading your board' : secs < 10 ? 'Lining up the handoffs' : secs < 18 ? 'Drafting messages and prompts' : 'Finishing the plan';
+  return (
+    <div className="planning" role="status" aria-live="polite">
+      <div className="planning-box">
+        <div className="planning-bars" aria-hidden="true"><i /><i /><i /><i /></div>
+        <p className="planning-title">Claude is building your plan</p>
+        <p className="planning-stage">{stage}</p>
+        <p className="hint">Usually 10 to 30 seconds. {secs}s so far.</p>
+      </div>
+    </div>
+  );
+}
+
 function Shell() {
   const screen = useApp((s) => s.screen);
   const hasPlan = useApp((s) => !!s.day.plan);
@@ -147,6 +172,7 @@ function Shell() {
         {showing === 'settings' ? <SettingsPage /> : showing === 'archive' ? <ArchivePage /> : showing === 'ritual' ? <Ritual /> : <Focus />}
       </main>
       <TimerDriver />
+      <PlanningOverlay />
     </div>
   );
 }

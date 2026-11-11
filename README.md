@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Until Firebase is configured the app runs in **local mode**: no sign in, data stays in that browser. Add your Claude API key under Settings and everything works.
+Firebase is configured, so the app asks for Google sign in. To try things without touching your real data, open `http://localhost:5173/?local`: that forces **local mode** (no sign in, data stays in that browser).
 
 ## Setup for real use (about 15 minutes)
 

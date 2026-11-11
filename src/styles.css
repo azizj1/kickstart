@@ -267,6 +267,12 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .timer { display: flex; flex-direction: column; gap: 12px; }
 .clock { font: 800 clamp(4.5rem, 12vw, 9rem)/0.95 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .timer.rang .clock { color: var(--heat); }
+.timer.compact { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding-bottom: 6px; }
+.timer.compact .clock { font-size: clamp(2.6rem, 6vw, 4rem); }
+.timer.compact .timer-note { flex: 1; min-width: 180px; font-size: 1rem; }
+.timer.compact .btn.big { padding: 8px 18px; font-size: 0.95rem; }
+.back-now { margin-left: auto; }
+.settled-state { font-size: 1.2rem; font-weight: 600; color: var(--heat); }
 .timer-note { color: rgba(255, 255, 255, 0.72); font-size: 1.1rem; max-width: 44ch; }
 
 /* Side panel */
@@ -285,12 +291,18 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .challenge-head { font-weight: 700; }
 
 .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; counter-reset: step; }
-.plan li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 8px; padding: 9px 8px; border-radius: 8px; }
-.plan li::before { content: counter(step); color: var(--muted); font-weight: 600; font-size: 0.88rem; padding-top: 2px; }
-.plan-title { font-weight: 600; grid-column: 2; }
-.plan-meta { grid-column: 2; color: var(--muted); font-size: 0.86rem; display: flex; gap: 10px; }
+.plan li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr auto; column-gap: 8px; align-items: center; padding: 2px 8px; border-radius: 8px; }
+.plan li::before { content: counter(step); color: var(--muted); font-weight: 600; font-size: 0.88rem; }
+.plan-row { grid-column: 2; display: flex; flex-direction: column; text-align: left; border: 0; background: none; padding: 7px 0; cursor: pointer; color: inherit; border-radius: 6px; }
+.plan-row:hover .plan-title { text-decoration: underline; text-underline-offset: 3px; }
+.plan-title { font-weight: 600; }
+.plan-meta { color: var(--muted); font-size: 0.86rem; }
+.plan-reopen { grid-column: 3; font-size: 0.86rem; }
+.plan li.shown { box-shadow: inset 0 0 0 2px var(--ink); }
 .plan li.now { background: var(--ink); color: #fff; }
 .plan li.now::before, .plan li.now .plan-meta { color: var(--heat); }
+.plan li.now.shown { box-shadow: none; }
+.plan li.now:not(.shown) { background: var(--ink-2); }
 .plan li.done .plan-title, .plan li.dropped .plan-title { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 .plan li.fired .plan-title, .plan li.waiting .plan-title { color: var(--muted); font-weight: 500; }
 .plan li.done::before { content: '\2713'; color: var(--go); }
@@ -337,6 +349,19 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .archive li { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; }
 .archive-title { font-weight: 600; }
 
+/* ---------- Building the plan ---------- */
+
+.planning { position: fixed; inset: 0; z-index: 100; background: rgba(22, 33, 58, 0.72); display: grid; place-items: center; padding: 24px; }
+.planning-box { background: var(--surface); border-radius: 20px; padding: 36px 44px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; min-width: min(360px, 100%); }
+.planning-title { font: 700 1.5rem/1.2 var(--display); letter-spacing: -0.02em; margin-top: 10px; }
+.planning-stage { font-weight: 600; color: var(--cobalt); }
+.planning-bars { display: flex; gap: 6px; align-items: flex-end; height: 44px; }
+.planning-bars i { width: 10px; height: 100%; border-radius: 4px; background: var(--heat); transform-origin: bottom; animation: bars 1s ease-in-out infinite; }
+.planning-bars i:nth-child(2) { animation-delay: 0.15s; }
+.planning-bars i:nth-child(3) { animation-delay: 0.3s; }
+.planning-bars i:nth-child(4) { animation-delay: 0.45s; }
+@keyframes bars { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+
 /* ---------- Motion: only to show what Claude changed ---------- */
 
 .flash { animation: flash 1.6s ease-out; }
@@ -346,6 +371,7 @@ main { flex: 1; padding: 28px; min-height: 0; }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .flash, .flash-text, .caret { animation: none; }
+  .planning-bars i { animation: none; transform: scaleY(0.6); }
   .progress-bar i { transition: none; }
 }
 

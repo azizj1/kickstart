@@ -19,7 +19,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
 ### 2.1 Morning ritual (five steps, in this order)
 
 1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4). Skipped when the tray is empty.
-2. **Dump.** Type new task titles fast, one per line, no details yet.
+2. **Dump.** Type new task titles fast, one per line, no details yet. Text still in the box when he leaves the step counts as a task, so a title typed without pressing Enter is not lost.
 3. **Matrix.** Drag every card onto ONE 2x2 matrix.
    * X axis: aversion, how much he does not want to do it (left is low, right is high).
    * Y axis: importance (bottom is low, top is high).
@@ -64,9 +64,11 @@ Additional plan behavior:
 
 * **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing or skipping brings up the next. A progress count ("3 of 9") shows momentum without showing the pile.
 * The full list, the matrix, and the chat are in side panels, one click away.
-* **Timer.** 5 minutes by default, counting down in the focus view AND in the browser tab title. At zero: a soft chime and two choices.
+* **Any step can be opened from the plan list.** Clicking a step shows its action on the stage (including finished and handed off steps, read only, with reopen), with a link back to the current step. Acting on an opened step is allowed: it is how he works out of order.
+* While Claude builds the plan, a full screen loading indicator is shown.
+* **Timer.** Available on EVERY step, including handoffs (talking to an AI, sending or scheduling a message, and waiting on a response are actions too). On a handoff the clock runs in a compact strip above the draft so the copy buttons stay in reach. 5 minutes by default, counting down in the focus view AND in the browser tab title. At zero: a soft chime and two choices.
   * "Keep going": switches to counting up, no pressure.
-  * "Stop here": the card is marked started, and Claude offers to shrink what remains.
+  * "Stop here": the card is marked started, and Claude offers to shrink what remains (on tasks only he can do; on a handoff it just stops the clock).
 * **Cards added after the plan exists** are slotted into the current plan by Claude without regenerating it or touching finished steps.
 
 ### 2.4 Chat agent
@@ -158,7 +160,7 @@ The **Archive** is its own page in the top navigation, not part of settings: eve
 | Default model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), changeable in settings | |
 | Structured answers | A single tool offered with automatic tool choice, plus an instruction to call it and one retry | Forced tool choice (`tool` or `any`) is rejected by the current models with a 400 error |
 | Screens | Laptop first; usable on a phone but not tuned for it | |
-| Local mode | When Firebase config is not filled in, the app runs against browser local storage with no sign in | Lets the app be tried and tested before any setup |
+| Local mode | When Firebase config is not filled in, or the URL has `?local`, the app runs against browser local storage with no sign in | Lets the app be tried and tested before any setup |
 
 ### 6.1 Data model (Firestore)
 

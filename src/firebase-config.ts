@@ -10,4 +10,7 @@ export const firebaseConfig = {
   appId: '1:224156736221:web:c941539b81d5f559f71934',
 };
 
-export const firebaseConfigured = firebaseConfig.apiKey !== '';
+// Adding ?local to the URL forces local mode (browser storage, no sign in). Handy for trying things out and for tests.
+const forceLocal = typeof location !== 'undefined' && new URLSearchParams(location.search).has('local');
+
+export const firebaseConfigured = firebaseConfig.apiKey !== '' && !forceLocal;

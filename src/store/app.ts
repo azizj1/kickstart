@@ -47,9 +47,11 @@ interface State {
   streamText: string;
   error: string | null;
   timer: TimerState | null;
+  peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
   setScreen(s: Screen): void;
+  setPeek(cardId: string | null): void;
   clearError(): void;
 
   // ritual
@@ -343,6 +345,7 @@ export const useApp = create<State>((set, get) => {
     streamText: '',
     error: null,
     timer: null,
+    peekId: null,
 
     async init(backend, user) {
       const today = todayNow();
@@ -366,6 +369,7 @@ export const useApp = create<State>((set, get) => {
     },
 
     setScreen: (screen) => set({ screen }),
+    setPeek: (peekId) => set({ peekId }),
     clearError: () => set({ error: null }),
 
     setRitualStep: (ritualStep) => putDay({ ritualStep }),
@@ -461,7 +465,7 @@ export const useApp = create<State>((set, get) => {
         addPeople(result.newPeople);
         addLearnings(result.learnings);
         putDay({ plan: result.plan, chat: [], ritualEndedAt: get().day.ritualEndedAt ?? Date.now() });
-        set({ screen: 'auto', undo: null });
+        set({ screen: 'auto', undo: null, peekId: null });
       } catch (e) {
         set({ error: explain(e) });
       } finally {
@@ -476,12 +480,14 @@ export const useApp = create<State>((set, get) => {
       putCards([{ ...c, status, completedAt: status === 'done' ? now : c.completedAt, firedAt: status === 'fired' ? now : c.firedAt }]);
       if (status !== 'dropped') markStarted();
       if (get().timer?.cardId === cardId) set({ timer: null });
+      set({ peekId: null });
     },
 
     reopenCard(cardId) {
       const c = card(cardId);
       if (c) putCards([{ ...c, status: 'active' }]);
       patchStep(cardId, { deferred: false });
+      set({ peekId: cardId });
     },
 
     skipStep(cardId) {
@@ -490,9 +496,13 @@ export const useApp = create<State>((set, get) => {
         return step ? { ...p, steps: [...p.steps.filter((s) => s.cardId !== cardId), step] } : p;
       });
       if (get().timer?.cardId === cardId) set({ timer: null });
+      set({ peekId: null });
     },
 
-    deferStep: (cardId) => patchStep(cardId, { deferred: true }),
+    deferStep: (cardId) => {
+      patchStep(cardId, { deferred: true });
+      set({ peekId: null });
+    },
     editStepText: (cardId, text) => patchStep(cardId, { actionText: text }),
 
     acceptChallenge(cardId) {
