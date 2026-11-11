@@ -32,6 +32,8 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    Anything but Can't delegate opens a one line "How?" field and a confidence choice: low, medium, high. Can't delegate skips both.
 5. **Press the plan button.** Claude builds the plan.
 
+A **ritual clock** is shown at the top of the ritual. It starts on the first keystroke or card move of the morning, counts up against the 5:00 budget (it turns red past it), and stops when the first plan is built. The final time is shown beside the plan.
+
 There was originally a second matrix (importance by ease of delegation). It was dropped: importance would be placed twice, and a position on a "delegability" axis does not say WHO the task goes to, which is the fact the plan needs.
 
 ### 2.2 The plan (ordering rule C)
@@ -85,7 +87,7 @@ Additional plan behavior:
 
 Kickstart does not carry tasks forward on the board. Rules, evaluated every time the app opens on calendar day D (local time):
 
-1. Any card marked "expiring" on a day before D is **archived** (soft delete, recoverable from the archive list in settings).
+1. Any card marked "expiring" on a day before D is **archived** (soft delete, recoverable from the Archive page).
 2. Any unfinished card from a board before D is moved to the **Expiring tray** and stamped with D.
 3. Any sleeping card whose wake day is D or earlier is moved to the tray and stamped with D.
 
@@ -137,7 +139,9 @@ What does NOT get remembered: the day's tasks themselves. Those are meant to exp
 
 Hand edits to drafts are not captured. If a draft is off, he says so in chat and that is what gets remembered.
 
-Settings also holds: the Claude API key, the model choice, and the archive list.
+Settings also holds the Claude API key (masked, with a show and hide toggle) and the model choice.
+
+The **Archive** is its own page in the top navigation, not part of settings: every card that left the board, grouped by day, searchable, each restorable to today's board.
 
 ## 6. Technical decisions
 
@@ -152,6 +156,7 @@ Settings also holds: the Claude API key, the model choice, and the archive list.
 | LLM | Claude only, called directly from the browser | Quality matters; Gemini through Firebase AI Logic was considered and rejected |
 | API key | Nanya's own Claude API key, stored in his Firestore user document, entered once in settings | No server to hold a secret. A Cloud Function proxy was rejected: it needs the paid plan and is no longer static |
 | Default model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), changeable in settings | |
+| Structured answers | A single tool offered with automatic tool choice, plus an instruction to call it and one retry | Forced tool choice (`tool` or `any`) is rejected by the current models with a 400 error |
 | Screens | Laptop first; usable on a phone but not tuned for it | |
 | Local mode | When Firebase config is not filled in, the app runs against browser local storage with no sign in | Lets the app be tried and tested before any setup |
 
@@ -183,6 +188,7 @@ users/{uid}/days/{YYYY-MM-DD}    one document per day
   plan: { summary, steps[], challenges[], generatedAt }
   chat: [{ role, text }]
   firstStartAt
+  ritualStartedAt, ritualEndedAt
 ```
 
 ### 6.2 Code map
@@ -198,7 +204,7 @@ src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, draft a check in message, consolidate memory
-src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings
+src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Archive
 firestore.rules           security rules
 .github/workflows/deploy.yml   build and deploy to GitHub Pages
 ```

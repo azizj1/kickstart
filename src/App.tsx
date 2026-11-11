@@ -7,6 +7,7 @@ import { prettyDay, today } from './lib/dates';
 import { Ritual } from './components/Ritual';
 import { Focus } from './components/Focus';
 import { SettingsPage } from './components/Settings';
+import { ArchivePage } from './components/Archive';
 import { TimerDriver } from './components/Timer';
 
 export function App() {
@@ -110,7 +111,8 @@ function Shell() {
   const clearError = useApp((s) => s.clearError);
   const hasKey = useApp((s) => !!s.settings.apiKey.trim());
 
-  const showing = screen === 'settings' ? 'settings' : screen === 'ritual' || !hasPlan ? 'ritual' : 'focus';
+  const showing = screen === 'settings' || screen === 'archive' ? screen : screen === 'ritual' || !hasPlan ? 'ritual' : 'focus';
+  const onToday = showing === 'ritual' || showing === 'focus';
 
   return (
     <div className="shell">
@@ -118,7 +120,8 @@ function Shell() {
         <Wordmark />
         <span className="today">{prettyDay(day)}</span>
         <nav>
-          <button className={showing !== 'settings' ? 'tab on' : 'tab'} onClick={() => setScreen('auto')}>Today</button>
+          <button className={onToday ? 'tab on' : 'tab'} onClick={() => setScreen('auto')}>Today</button>
+          <button className={showing === 'archive' ? 'tab on' : 'tab'} onClick={() => setScreen('archive')}>Archive</button>
           <button className={showing === 'settings' ? 'tab on' : 'tab'} onClick={() => setScreen('settings')}>
             Settings{!hasKey && <span className="dot" title="Claude API key missing" />}
           </button>
@@ -141,7 +144,7 @@ function Shell() {
         </div>
       )}
       <main>
-        {showing === 'settings' ? <SettingsPage /> : showing === 'ritual' ? <Ritual /> : <Focus />}
+        {showing === 'settings' ? <SettingsPage /> : showing === 'archive' ? <ArchivePage /> : showing === 'ritual' ? <Ritual /> : <Focus />}
       </main>
       <TimerDriver />
     </div>

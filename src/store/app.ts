@@ -28,7 +28,7 @@ interface Snapshot {
   learnings: Settings['learnings'];
 }
 
-export type Screen = 'auto' | 'ritual' | 'settings';
+export type Screen = 'auto' | 'ritual' | 'settings' | 'archive';
 
 interface State {
   phase: 'loading' | 'ready' | 'failed';
@@ -54,6 +54,7 @@ interface State {
 
   // ritual
   setRitualStep(s: RitualStep): void;
+  startRitualClock(): void;
   addCards(titles: string[]): void;
   patchCard(id: string, patch: Partial<Card>): void;
   removeCard(id: string): void;
@@ -152,6 +153,13 @@ export const useApp = create<State>((set, get) => {
       flash: flash ? { ...s.flash, ...Object.fromEntries(changed.map((c) => [c.id, now])) } : s.flash,
     });
     void live(get()).saveCards(changed).catch(reportSave);
+    startClock();
+  };
+
+  /** The ritual clock starts on the first thing he does in the morning and stops when the plan is built. */
+  const startClock = () => {
+    const d = get().day;
+    if (!d.plan && !d.ritualStartedAt) putDay({ ritualStartedAt: Date.now() });
   };
 
   const putDay = (patch: Partial<DayDoc>) => {
@@ -361,6 +369,7 @@ export const useApp = create<State>((set, get) => {
     clearError: () => set({ error: null }),
 
     setRitualStep: (ritualStep) => putDay({ ritualStep }),
+    startRitualClock: () => startClock(),
 
     addCards(titles) {
       const today = get().today;
@@ -376,7 +385,7 @@ export const useApp = create<State>((set, get) => {
     removeCard(id) {
       const c = card(id);
       if (!c) return;
-      putCards([{ ...c, status: 'archived' }]);
+      putCards([{ ...c, status: 'archived', endedAs: 'Removed' }]);
       set({ cards: get().cards.filter((x) => x.id !== id) });
       putPlan((p) => ({ ...p, steps: p.steps.filter((s) => s.cardId !== id) }));
     },
@@ -398,7 +407,7 @@ export const useApp = create<State>((set, get) => {
       if (!c || !smallerTitle.trim()) return;
       // The old card is archived; the smaller rewrite starts fresh on today's board but remembers its lineage.
       putCards([
-        { ...c, status: 'archived' },
+        { ...c, status: 'archived', endedAs: 'Rewritten smaller' },
         makeCard(get().today, smallerTitle, { parentId: c.id, generation: c.generation + 1 }),
       ]);
     },
@@ -407,7 +416,7 @@ export const useApp = create<State>((set, get) => {
       const c = card(id);
       if (!c) return;
       putCards([
-        { ...c, status: 'archived' },
+        { ...c, status: 'archived', endedAs: 'Moved to today as a handoff' },
         makeCard(get().today, c.title, { parentId: c.id, generation: c.generation, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
       ]);
     },
@@ -419,7 +428,7 @@ export const useApp = create<State>((set, get) => {
       const who = person?.name ?? (c.target === 'workAi' ? 'Work AI' : c.target === 'personalAi' ? 'Personal AI' : 'them');
       const base = c.kind === 'task' ? c.title : c.note ?? c.title;
       putCards([
-        { ...c, status: 'archived' },
+        { ...c, status: 'archived', endedAs: 'Followed up' },
         makeCard(get().today, person ? `Check in with ${who} about: ${base}` : `Check the result from ${who}: ${base}`, {
           kind: 'followup', parentId: c.id, note: base,
           target: person ? 'person' : 'none', personId: person?.id, confidence: person ? 'high' : undefined,
@@ -451,7 +460,7 @@ export const useApp = create<State>((set, get) => {
         const result = await generatePlan(buildCtx(s));
         addPeople(result.newPeople);
         addLearnings(result.learnings);
-        putDay({ plan: result.plan, chat: [] });
+        putDay({ plan: result.plan, chat: [], ritualEndedAt: get().day.ritualEndedAt ?? Date.now() });
         set({ screen: 'auto', undo: null });
       } catch (e) {
         set({ error: explain(e) });
@@ -569,7 +578,7 @@ export const useApp = create<State>((set, get) => {
       const changed: Card[] = [];
       for (const c of s.cards) {
         const prev = old.get(c.id);
-        if (!prev) changed.push({ ...c, status: 'archived' }); // created by the agent
+        if (!prev) changed.push({ ...c, status: 'archived', endedAs: 'Removed by undo' }); // created by the agent
         else if (prev !== c) changed.push(prev);
       }
       putCards(changed, true);
@@ -582,7 +591,10 @@ export const useApp = create<State>((set, get) => {
     loadArchived: () => live(get()).loadArchived(),
 
     restoreCard(c) {
-      putCards([{ ...c, status: 'active', boardDay: get().today, x: null, y: null, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined }]);
+      const back: Card = { ...c, status: 'active', boardDay: get().today, x: null, y: null, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined, completedAt: undefined, firedAt: undefined, endedAs: undefined };
+      putCards([back]);
+      // If today's plan already exists, give the restored card a step so it shows up in the focus view.
+      putPlan((p) => (p.steps.some((s) => s.cardId === back.id) ? p : { ...p, steps: [...p.steps, fallbackStep(back)] }));
     },
   };
 });

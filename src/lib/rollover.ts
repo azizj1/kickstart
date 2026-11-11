@@ -20,7 +20,7 @@ export function rollover(cards: Card[], d: Day): Card[] {
     if (c.status === 'archived') continue;
 
     if (c.status === 'expiring') {
-      if ((c.expiringSince ?? c.boardDay) < d) changed.push({ ...c, status: 'archived' });
+      if ((c.expiringSince ?? c.boardDay) < d) changed.push({ ...c, status: 'archived', endedAs: 'Expired in the tray' });
       continue;
     }
     if (c.status === 'sleeping') {
@@ -34,7 +34,7 @@ export function rollover(cards: Card[], d: Day): Card[] {
     if (c.status === 'active' || c.status === 'fired') {
       changed.push({ ...c, status: 'expiring', expiringSince: d, expiringFrom: c.status });
     } else if (c.status === 'done' || c.status === 'dropped') {
-      changed.push({ ...c, status: 'archived' });
+      changed.push({ ...c, status: 'archived', endedAs: c.status === 'done' ? 'Done' : 'Dropped' });
     }
   }
   return changed;

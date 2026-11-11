@@ -34,6 +34,7 @@ export interface Card {
   startedAt?: number;
   firedAt?: number;
   completedAt?: number;
+  endedAs?: string; // what became of it, recorded when it is archived (shown on the Archive page)
 }
 
 export interface Person {
@@ -104,6 +105,8 @@ export interface DayDoc {
   plan: Plan | null;
   chat: ChatMessage[];
   firstStartAt?: number;
+  ritualStartedAt?: number; // first keystroke or card move of the morning
+  ritualEndedAt?: number; // when the first plan was built
 }
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';

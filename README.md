@@ -41,7 +41,7 @@ Until Firebase is configured the app runs in **local mode**: no sign in, data st
 * Unfinished cards do not carry over. On your next open they sit in the **Expiring tray** for that one session, then they are archived.
 * To keep a task you never handed off, you rewrite it smaller.
 * A card you handed off comes back asking whether it landed, with the option to follow up on a date you pick.
-* The archive (Settings, bottom) holds everything, and any card can be restored.
+* The Archive page holds everything that left the board, and any card can be restored.
 
 ## Commands
 

@@ -229,6 +229,7 @@ function PlanList() {
   return (
     <div className="side-body">
       {plan.summary && <p className="summary">{plan.summary}</p>}
+      <RitualTime />
 
       {challenges.map((ch) => {
         const c = cards.find((x) => x.id === ch.cardId)!;
@@ -280,6 +281,14 @@ function PlanList() {
       </div>
     </div>
   );
+}
+
+function RitualTime() {
+  const started = useApp((s) => s.day.ritualStartedAt);
+  const ended = useApp((s) => s.day.ritualEndedAt);
+  if (!started || !ended) return null;
+  const secs = (ended - started) / 1000;
+  return <p className="hint">This morning's ritual took {fmt(secs)}{secs > 300 ? ', over the 5:00 budget.' : '.'}</p>;
 }
 
 function BoardTab() {

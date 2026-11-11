@@ -21,17 +21,28 @@ export async function structured<T>(
   settings: Settings,
   opts: { system: string; user: string; tool: Anthropic.Messages.Tool; maxTokens?: number },
 ): Promise<T> {
-  const res = await claude(settings).messages.create({
-    model: settings.model,
-    max_tokens: opts.maxTokens ?? 4000,
-    system: opts.system,
-    messages: [{ role: 'user', content: opts.user }],
-    tools: [opts.tool],
-    tool_choice: { type: 'tool', name: opts.tool.name },
-  });
-  const block = res.content.find((b) => b.type === 'tool_use');
-  if (!block || block.type !== 'tool_use') throw new Error('Claude did not return a result. Try again.');
-  return block.input as T;
+  // Forced tool choice ("tool" or "any") is rejected by some models, so the tool is offered with
+  // automatic choice and the instructions require it. If Claude answers in text anyway, ask once more.
+  const client = claude(settings);
+  const system = `${opts.system}\n\nRespond ONLY by calling the ${opts.tool.name} tool, exactly once. Do not write a text answer.`;
+  const messages: Anthropic.Messages.MessageParam[] = [{ role: 'user', content: opts.user }];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await client.messages.create({
+      model: settings.model,
+      max_tokens: opts.maxTokens ?? 4000,
+      system,
+      messages,
+      tools: [opts.tool],
+    });
+    const block = res.content.find((b) => b.type === 'tool_use');
+    if (block && block.type === 'tool_use') return block.input as T;
+    if (res.stop_reason === 'max_tokens') break;
+    messages.push(
+      { role: 'assistant', content: res.content as Anthropic.Messages.ContentBlockParam[] },
+      { role: 'user', content: `Call the ${opts.tool.name} tool now with your answer.` },
+    );
+  }
+  throw new Error('Claude did not return a usable result. Try again.');
 }
 
 export function explain(err: unknown): string {

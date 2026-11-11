@@ -48,6 +48,7 @@ describe('rollover', () => {
   it('archives finished cards from earlier boards', () => {
     const cards = open([card({ status: 'done' }), card({ id: 'c2', status: 'dropped' })], '2026-11-11');
     expect(cards.map((c) => c.status)).toEqual(['archived', 'archived']);
+    expect(cards.map((c) => c.endedAs)).toEqual(['Done', 'Dropped']);
   });
 
   it('wakes a sleeping card on its wake day, or on the first open after it', () => {

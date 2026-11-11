@@ -3,6 +3,7 @@ import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { addDays, shortDay } from '../lib/dates';
+import { fmt, useNow } from './Timer';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -41,6 +42,7 @@ export function Ritual() {
 
   return (
     <div className="ritual">
+      <div className="ritual-top">
       <ol className="stepper">
         {steps.map((s, i) => (
           <li key={s.id} className={i === idx ? 'on' : i < idx ? 'past' : ''}>
@@ -52,6 +54,8 @@ export function Ritual() {
           </li>
         ))}
       </ol>
+      <RitualClock />
+      </div>
 
       <section className="ritual-body">
         {current === 'tray' && <TrayStep tray={tray} />}
@@ -81,12 +85,28 @@ export function Ritual() {
   );
 }
 
+/** How long the morning ritual is taking, against the 5 minute budget. Starts on the first keystroke or card move. */
+function RitualClock() {
+  const started = useApp((s) => s.day.ritualStartedAt);
+  const ended = useApp((s) => s.day.ritualEndedAt);
+  const now = useNow(!!started && !ended);
+  if (!started) return <p className="rclock idle">The clock starts when you do. Aim for under 5:00.</p>;
+  const secs = ((ended ?? now) - started) / 1000;
+  return (
+    <p className={'rclock' + (secs > 300 ? ' over' : '') + (ended ? ' stopped' : '')} aria-live="off">
+      <span className="rclock-time">{fmt(secs)}</span>
+      {ended ? 'ritual time this morning' : secs > 300 ? 'over the 5:00 budget' : 'of 5:00'}
+    </p>
+  );
+}
+
 /* ---------- Step: write them down ---------- */
 
 function DumpStep({ board }: { board: Card[] }) {
   const addCards = useApp((s) => s.addCards);
   const removeCard = useApp((s) => s.removeCard);
   const patchCard = useApp((s) => s.patchCard);
+  const startClock = useApp((s) => s.startRitualClock);
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
 
@@ -106,7 +126,10 @@ function DumpStep({ board }: { board: Card[] }) {
         className="dump-input"
         placeholder="Reply to the reorg thread"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          startClock();
+        }}
         onKeyDown={(e) => e.key === 'Enter' && add(text)}
         onPaste={(e) => {
           const pasted = e.clipboardData.getData('text');

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../store/app';
-import { MODELS, type Card, type Person } from '../types';
+import { MODELS, type Person } from '../types';
 import { newId, shortDay } from '../lib/dates';
 
 /** Text that saves when you leave the field. */
@@ -24,7 +24,6 @@ function Field({ label, hint, value, onSave, rows, type = 'text', placeholder }:
 export function SettingsPage() {
   const settings = useApp((s) => s.settings);
   const save = useApp((s) => s.saveSettings);
-  const mode = useApp((s) => s.backend?.mode);
 
   const setPerson = (id: string, patch: Partial<Person>) =>
     save({ roster: settings.roster.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
@@ -36,13 +35,7 @@ export function SettingsPage() {
 
       <section>
         <h2>Claude</h2>
-        <Field
-          label="Claude API key" type="password" value={settings.apiKey} placeholder="sk-ant-..."
-          hint={mode === 'local'
-            ? 'Stored in this browser only while in local mode. Used to call Claude directly from this page.'
-            : 'Stored in your own Firestore document, readable only by your account. Used to call Claude directly from this page.'}
-          onSave={(v) => save({ apiKey: v.trim() })}
-        />
+        <ApiKeyField />
         <div className="field">
           <label htmlFor="model">Model</label>
           <select id="model" value={settings.model} onChange={(e) => save({ model: e.target.value })}>
@@ -110,46 +103,37 @@ export function SettingsPage() {
         ))}
       </section>
 
-      <Archive />
     </div>
   );
 }
 
-function Archive() {
-  const loadArchived = useApp((s) => s.loadArchived);
-  const restore = useApp((s) => s.restoreCard);
-  const [cards, setCards] = useState<Card[] | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = async () => {
-    setBusy(true);
-    try {
-      const all = await loadArchived();
-      setCards(all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 100));
-    } finally {
-      setBusy(false);
-    }
-  };
-
+function ApiKeyField() {
+  const apiKey = useApp((s) => s.settings.apiKey);
+  const save = useApp((s) => s.saveSettings);
+  const mode = useApp((s) => s.backend?.mode);
+  const [show, setShow] = useState(false);
   return (
-    <section>
-      <h2>Archive</h2>
-      <p className="hint">Cards that expired, finished, or were dropped. Restore one to put it back on today's board.</p>
-      {cards === null ? (
-        <button className="btn small" disabled={busy} onClick={load}>{busy ? 'Loading' : 'Show archived cards'}</button>
-      ) : cards.length === 0 ? (
-        <p className="empty">The archive is empty.</p>
-      ) : (
-        <ul className="archive">
-          {cards.map((c) => (
-            <li key={c.id}>
-              <span>{c.title}</span>
-              <span className="hint">{shortDay(c.boardDay)}</span>
-              <button className="link" onClick={() => { restore(c); setCards(cards.filter((x) => x.id !== c.id)); }}>Restore</button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <div className="field">
+      <label htmlFor="apikey">Claude API key</label>
+      <p className="hint">
+        {mode === 'local'
+          ? 'Stored in this browser only while in local mode. Used to call Claude directly from this page.'
+          : 'Stored in your own Firestore document, readable only by your account. Used to call Claude directly from this page.'}
+      </p>
+      <div className="secret">
+        <input
+          id="apikey" type={show ? 'text' : 'password'} autoComplete="off" spellCheck={false} placeholder="sk-ant-..."
+          defaultValue={apiKey}
+          onBlur={(e) => e.target.value.trim() !== apiKey && save({ apiKey: e.target.value.trim() })}
+        />
+        <button type="button" className="eye" onClick={() => setShow(!show)} aria-label={show ? 'Hide API key' : 'Show API key'} aria-pressed={show} title={show ? 'Hide' : 'Show'}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+            <circle cx="12" cy="12" r="3" />
+            {!show && <path d="M4 4l16 16" />}
+          </svg>
+        </button>
+      </div>
+    </div>
   );
 }
