@@ -32,7 +32,7 @@ Until Firebase is configured the app runs in **local mode**: no sign in, data st
 
 ### 3. Claude
 
-1. Create an API key in the [Claude Console](https://console.anthropic.com).
+1. Create an API key in the Claude Console (the developer console for the Claude API).
 2. Open the app, sign in, go to Settings, and paste the key. It is stored in your own Firestore document, so it follows you to your other laptop.
 3. While you are there, fill in About me, the roster, and the notes on your Work AI and Personal AI. Draft quality depends on these far more than on the model.
 
