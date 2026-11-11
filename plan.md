@@ -1,0 +1,241 @@
+# Kickstart: plan and design record
+
+This file is the source of truth for what Kickstart is and why it is built the way it is. It was produced from a design interview with Nanya on 2026-11-11. Future sessions should read this before changing anything, and update it when a decision changes.
+
+## 1. Purpose
+
+Kickstart is a daily activation tool. Each morning Nanya lists the things he does not want to do but should, sorts them quickly, and gets a plan where every item ends in a ready to fire first action.
+
+The problem it solves is mostly activation failure (knowing what matters and still not starting), with a smaller slice of triage failure (not knowing what to do first or what to hand off).
+
+It is NOT a long lived todo list. He has other apps for that. Cards are meant to expire.
+
+**Success metric:** the first dreaded task gets started within 15 minutes of finishing the morning ritual. Starting the 5 minute timer counts as starting.
+
+**Time budget:** the whole morning ritual must take under 5 minutes.
+
+## 2. The daily flow
+
+### 2.1 Morning ritual (five steps, in this order)
+
+1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4). Skipped when the tray is empty.
+2. **Dump.** Type new task titles fast, one per line, no details yet.
+3. **Matrix.** Drag every card onto ONE 2x2 matrix.
+   * X axis: aversion, how much he does not want to do it (left is low, right is high).
+   * Y axis: importance (bottom is low, top is high).
+   * Positions are continuous (stored as 0 to 1 on each axis), not just a quadrant.
+4. **Delegation pass.** Done AFTER the matrix, with the board visible, so thinking is spent on the important cards. For each card, one tap:
+   * Person (picked from the roster in settings)
+   * Work AI
+   * Personal AI
+   * Can't delegate
+   Anything but Can't delegate opens a one line "How?" field and a confidence choice: low, medium, high. Can't delegate skips both.
+5. **Press the plan button.** Claude builds the plan.
+
+There was originally a second matrix (importance by ease of delegation). It was dropped: importance would be placed twice, and a position on a "delegability" axis does not say WHO the task goes to, which is the fact the plan needs.
+
+### 2.2 The plan (ordering rule C)
+
+Claude orders the day with this default rule:
+
+1. **Handoffs first**, highest confidence first. They take a minute or two each and then run in parallel while he works.
+2. **One hard start:** the single most important high aversion task that only he can do, opened with the 5 minute timer.
+3. **Momentum:** the important low aversion tasks.
+4. **Low importance cards get an explicit verdict:** delegate, defer, or drop. A plan that never says "drop this" is just a longer list.
+
+Every step carries a ready action:
+
+| Target | Ready action |
+| --- | --- |
+| Person | A drafted message to that person, ready to copy |
+| Work AI | A complete prompt, ready to copy and paste into the work allowed AI |
+| Personal AI | A complete prompt, ready to copy and paste into the personal AI |
+| Can't delegate | A concrete first step small enough for 5 minutes, plus the timer |
+
+Additional plan behavior:
+
+* Claude may challenge **up to two** Can't delegate cards with a concrete handoff suggestion. As a manager of 11, the tasks he holds by default are likely the biggest wins.
+* A card that has been rewritten repeatedly (see lineage in section 4) gets called out: hand it off or drop it.
+* The default order can be overridden any day through chat ("I have a meeting at 10, put the hard one after").
+
+### 2.3 During the day
+
+* **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing or skipping brings up the next. A progress count ("3 of 9") shows momentum without showing the pile.
+* The full list, the matrix, and the chat are in side panels, one click away.
+* **Timer.** 5 minutes by default, counting down in the focus view AND in the browser tab title. At zero: a soft chime and two choices.
+  * "Keep going": switches to counting up, no pressure.
+  * "Stop here": the card is marked started, and Claude offers to shrink what remains.
+* **Cards added after the plan exists** are slotted into the current plan by Claude without regenerating it or touching finished steps.
+
+### 2.4 Chat agent
+
+* The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, and write to memory.
+* Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
+* **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
+* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite history, and the memory page.
+* The conversation resets each day along with the board.
+
+## 3. Work versus personal
+
+* The built in Claude sees everything, including work task details. This was an explicit decision by Nanya (option 1 of 3). There is no confidentiality filter and no "headline only" rule.
+* The Work AI target exists purely for routing: his work AI has more context, skills, and abilities for work tasks, so those tasks produce a prompt that he pastes into it. It is not a security boundary.
+* For work tasks the output must be JUST the prompt, clean, ready to paste.
+
+## 4. Across days: the Expiring tray
+
+Kickstart does not carry tasks forward on the board. Rules, evaluated every time the app opens on calendar day D (local time):
+
+1. Any card marked "expiring" on a day before D is **archived** (soft delete, recoverable from the archive list in settings).
+2. Any unfinished card from a board before D is moved to the **Expiring tray** and stamped with D.
+3. Any sleeping card whose wake day is D or earlier is moved to the tray and stamped with D.
+
+Rule 1 is evaluated before rules 2 and 3, using the state from before this open.
+
+Consequence: a card from day X, with the app untouched on X+1, lands in the tray on X+2 and is archived on the next open after that. Missed days never cost a card. Every card gets exactly one session of visibility in the tray.
+
+### 4.1 Getting a card out of the tray
+
+**A task he never handed off:**
+* Done
+* Drop
+* Keep: he must **rewrite it smaller**, sized to finish by end of day, then place it fresh on the matrix. The old text is shown above an EMPTY field (not prefilled, or he would just press enter). A "Shrink it for me" button asks Claude for a smaller version he can accept or edit.
+* Hand off: pick a delegation target; no rewrite needed.
+* Ignore it: it archives on the next open.
+
+**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. This is invisible in the UI but given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+
+**A card he delegated (fired) on a previous day:**
+* "It came back, done"
+* "Follow up [today]": the word "today" is clickable and opens a date picker.
+  * If today: a small new card ("Check in with X about Y") goes on today's board, no rewrite required.
+  * If a future date: the app shows a hint to schedule a send later message to that person right now, for that date or the day before, with a drafted check in message ready to copy. Then:
+    * "Scheduled it": the card sleeps and reappears in the tray **the day after the scheduled send date**, asking "Did they respond?" with two exits: done, or nudge again (new draft, new date).
+    * "Just remind me": the card sleeps and appears in the tray on the chosen date as a follow up.
+* Ignore it: it archives like the rest.
+
+Sleeping cards are the only future dated items in the app, and they exist only for follow ups.
+
+## 5. Memory and settings
+
+One visible settings page with two parts, both included in every Claude call:
+
+**Nanya's part (he writes it):**
+* About me: role, what the team does, tone in messages.
+* Roster: people he delegates to, each with name, role, and channel (chat or email). The Person tap picks from this list.
+* Work AI notes: what it can do and reach, so prompts lean on its skills.
+* Personal AI notes: same.
+
+**Claude's part (learnings):**
+* Dated entries, readable, editable, and deletable by Nanya.
+* Claude writes here during the plan call (same request, no extra call) and during chat.
+* Claude may also add a new person to the roster when a name appears on a card.
+* A size cap forces consolidation of old entries instead of unbounded growth.
+
+What gets remembered: who people are and how he talks to them, what each AI is good at, recurring task types and how he handles them, corrections to tone or format.
+
+What does NOT get remembered: the day's tasks themselves. Those are meant to expire.
+
+Hand edits to drafts are not captured. If a draft is off, he says so in chat and that is what gets remembered.
+
+Settings also holds: the Claude API key, the model choice, and the archive list.
+
+## 6. Technical decisions
+
+| Area | Decision | Why |
+| --- | --- | --- |
+| App type | Static single page app | Nothing needs a server |
+| Stack | React, TypeScript, Vite | Drag and drop, multi step ritual, tool driven edits: too much UI state for plain script files |
+| Hosting | GitHub Pages, deployed by a GitHub Action on push to main | Requested by Nanya. Next.js on AWS Amplify (as in his untangle web project) was considered and rejected as unnecessary |
+| Auth | Firebase Authentication, Google sign in | Same data on work laptop and personal laptop |
+| Data | Firestore | Synced across devices |
+| Security | Firestore rules lock every document to the signed in user's own uid | Single user app |
+| LLM | Claude only, called directly from the browser | Quality matters; Gemini through Firebase AI Logic was considered and rejected |
+| API key | Nanya's own Claude API key, stored in his Firestore user document, entered once in settings | No server to hold a secret. A Cloud Function proxy was rejected: it needs the paid plan and is no longer static |
+| Default model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), changeable in settings | |
+| Screens | Laptop first; usable on a phone but not tuned for it | |
+| Local mode | When Firebase config is not filled in, the app runs against browser local storage with no sign in | Lets the app be tried and tested before any setup |
+
+### 6.1 Data model (Firestore)
+
+```
+users/{uid}                      settings and memory (one document)
+  apiKey, model
+  aboutMe, workAiNotes, personalAiNotes
+  roster: [{ id, name, role, channel }]
+  learnings: [{ id, date, text }]
+
+users/{uid}/cards/{cardId}       one document per card
+  title, note
+  kind: task | followup | responseCheck
+  status: active | fired | done | dropped | expiring | sleeping | archived
+  boardDay            YYYY-MM-DD, the board this card belongs to
+  x, y                0..1 matrix position (x aversion, y importance), null if unplaced
+  target: person | workAi | personalAi | none | null
+  personId, how, confidence (low | medium | high)
+  expiringSince       day it entered the tray
+  expiringFrom        the status it had before entering the tray (active or fired etc.)
+  wakeDay             for sleeping cards
+  parentId, generation   lineage for rewritten cards
+  startedAt, firedAt, completedAt
+
+users/{uid}/days/{YYYY-MM-DD}    one document per day
+  ritualStep
+  plan: { summary, steps[], challenges[], generatedAt }
+  chat: [{ role, text }]
+  firstStartAt
+```
+
+### 6.2 Code map
+
+```
+src/types.ts              data model types
+src/lib/rollover.ts       the Expiring tray rules (pure function, unit tested)
+src/lib/dates.ts          local calendar day helpers
+src/store/storage.ts      storage interface, Firestore and local storage backends
+src/store/app.ts          app state and all actions (zustand)
+src/ai/client.ts          Claude client (browser, user's key)
+src/ai/context.ts         builds the context block sent with every call
+src/ai/plan.ts            plan generation (rule C)
+src/ai/chat.ts            chat agent with board editing tools
+src/ai/small.ts           shrink a card, draft a check in message, consolidate memory
+src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings
+firestore.rules           security rules
+.github/workflows/deploy.yml   build and deploy to GitHub Pages
+```
+
+## 7. Setup split
+
+**Nanya (needs his accounts):**
+1. Create a Firebase project; turn on Google sign in and Firestore; add the GitHub Pages domain to authorized domains; paste the web config into `src/firebase-config.ts`; publish `firestore.rules`.
+2. Create the GitHub repo `kickstart`; enable Pages with source "GitHub Actions"; push.
+3. Create a Claude API key; paste it into the app's settings page on first run.
+
+Details are in README.md.
+
+## 8. Ideas explicitly deferred or rejected
+
+* Second matrix for delegability: rejected (section 2.1).
+* Learning from diffs of hand edited drafts: rejected in favor of the memory approach (section 5).
+* Confirmation prompts on every agent edit: rejected; undo covers it.
+* Carrying cards over in their old matrix position with an age badge: rejected in favor of the Expiring tray.
+* Phone tuned layout: deferred.
+* Fresh board each day with retyping: rejected.
+
+## 9. Decision log
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Triage or activation? | Mostly activation, some triage. Ritual under 5 minutes. Every task ends in a ready action. 5 minute starter timer. |
+| 2 | Work content boundary | Built in Claude sees everything. Work AI is routing only. |
+| 3 | How a static site calls the LLM | Own Claude API key in Firestore, direct browser calls. |
+| 4 | Second matrix | Dropped. |
+| 5 | Delegation capture | One tap target, then "How?" and confidence for delegatable cards. Claude may challenge two Can't delegate cards. Delegation pass comes after the matrix. |
+| 6 | Ordering rule | Rule C: handoffs, one hard start, momentum, verdicts. |
+| 7 | Unfinished tasks | Expiring tray with archive on the following open; keeping requires a smaller rewrite; lineage tracked. |
+| 8 | Delegated cards next day | Tray with "done" or "follow up [date]"; send later hint; "did they respond?" card the day after a scheduled send. |
+| 9 | Chat agent power | Editor with immediate changes and undo; daily reset. |
+| 10 | Standing context | Settings plus learning memory. |
+| 11 | Memory visibility | One visible, editable page; Claude writes only its part plus roster additions; size capped. |
+| 12 | Plan screen | Focus view, one step at a time; timer behavior as in 2.3. |
+| 13 | Stack | React, TypeScript, Vite, GitHub Pages. |
+| 14 | Name and location | Kickstart, in `~/projects/kickstart`. |

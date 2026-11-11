@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Every document lives under users/{uid}. Only that signed in user can touch it.
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Optional hard lock to one account: replace the line above with
+    //   allow read, write: if request.auth != null && request.auth.uid == uid
+    //     && request.auth.token.email == 'you@example.com';
+  }
+}

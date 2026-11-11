@@ -1,0 +1,126 @@
+export type Day = string; // local calendar day, YYYY-MM-DD
+
+export type Target = 'person' | 'workAi' | 'personalAi' | 'none';
+export type Confidence = 'low' | 'medium' | 'high';
+export type CardKind = 'task' | 'followup' | 'responseCheck';
+export type CardStatus =
+  | 'active' // on today's board, not finished
+  | 'fired' // handed off (message sent or prompt pasted), waiting on someone or something
+  | 'done'
+  | 'dropped'
+  | 'expiring' // in the Expiring tray
+  | 'sleeping' // a follow up waiting for its wake day
+  | 'archived';
+
+export interface Card {
+  id: string;
+  title: string;
+  note?: string;
+  kind: CardKind;
+  status: CardStatus;
+  boardDay: Day;
+  createdAt: number;
+  x: number | null; // aversion, 0 (don't mind) to 1 (dread it)
+  y: number | null; // importance, 0 (low) to 1 (high)
+  target: Target | null; // null means the delegation question is unanswered
+  personId?: string;
+  how?: string;
+  confidence?: Confidence;
+  expiringSince?: Day;
+  expiringFrom?: CardStatus; // what it was before it entered the tray
+  wakeDay?: Day;
+  parentId?: string;
+  generation: number; // how many times this task has been rewritten to keep it
+  startedAt?: number;
+  firedAt?: number;
+  completedAt?: number;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  role: string;
+  channel: 'chat' | 'email';
+}
+
+export interface Learning {
+  id: string;
+  date: Day;
+  text: string;
+}
+
+export interface Settings {
+  apiKey: string;
+  model: string;
+  aboutMe: string;
+  workAiNotes: string;
+  personalAiNotes: string;
+  roster: Person[];
+  learnings: Learning[];
+}
+
+export type StepGroup = 'handoff' | 'hard_start' | 'momentum' | 'low_importance';
+export type ActionType = 'message' | 'prompt' | 'timer' | 'none';
+export type Verdict = 'delegate' | 'defer' | 'drop';
+
+export interface PlanStep {
+  cardId: string;
+  group: StepGroup;
+  actionType: ActionType;
+  actionText: string; // drafted message, full prompt, or the 5 minute first step
+  recipient?: string;
+  why: string;
+  verdict?: Verdict;
+  deferred?: boolean; // he chose to let this one wait; the focus view passes over it
+}
+
+export interface Challenge {
+  cardId: string;
+  suggestion: string;
+  proposedTarget: Exclude<Target, 'none'>;
+  personName?: string;
+  draft: string;
+  dismissed?: boolean;
+}
+
+export interface Plan {
+  summary: string;
+  steps: PlanStep[];
+  challenges: Challenge[];
+  generatedAt: number;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  edits?: string[]; // short descriptions of what the agent changed
+}
+
+export type RitualStep = 'tray' | 'dump' | 'matrix' | 'delegate';
+
+export interface DayDoc {
+  day: Day;
+  ritualStep: RitualStep;
+  plan: Plan | null;
+  chat: ChatMessage[];
+  firstStartAt?: number;
+}
+
+export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const MODELS = [
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (default)' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fastest)' },
+];
+
+export const emptySettings = (): Settings => ({
+  apiKey: '',
+  model: DEFAULT_MODEL,
+  aboutMe: '',
+  workAiNotes: '',
+  personalAiNotes: '',
+  roster: [],
+  learnings: [],
+});
+
+export const emptyDay = (day: Day): DayDoc => ({ day, ritualStep: 'dump', plan: null, chat: [] });

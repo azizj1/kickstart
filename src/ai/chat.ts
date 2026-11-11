@@ -1,0 +1,133 @@
+import type Anthropic from '@anthropic-ai/sdk';
+import { claude } from './client';
+import { describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
+import type { ChatMessage } from '../types';
+
+const SYSTEM = `${PRODUCT}
+
+You are the chat agent inside Kickstart. The user has a plan for today and is talking to you to change it. You are an editor, not an advisor: when they ask for a change, make it with your tools right away and then say what you did in a sentence or two. Do not ask for confirmation for edits; they have an undo button. Ask a question only when you truly cannot act without the answer.
+
+Things you can do: reorder the plan, rewrite any drafted message or prompt, change who a card goes to, shrink a card by retitling it, split a card by retitling it and adding a new one, add cards, mark cards done or dropped, and save durable learnings.
+
+When a card is added after the plan exists, slot it in where the ordering rule puts it (handoffs first, then one hard start, then momentum, then low importance) without disturbing finished steps.
+
+When you change a card's target, also update its step so the ready action matches the new target.
+
+Keep replies short. Plain text, no markdown headings.
+
+${MEMORY_RULES} If the user corrects your tone or a fact about a person twice, save it.`;
+
+const str = { type: 'string' as const };
+const num01 = { type: 'number' as const, minimum: 0, maximum: 1 };
+const stepProps = {
+  group: { type: 'string' as const, enum: ['handoff', 'hard_start', 'momentum', 'low_importance'] },
+  action_type: { type: 'string' as const, enum: ['message', 'prompt', 'timer', 'none'] },
+  action_text: { ...str, description: 'Drafted message, full prompt, or the 5 minute first step' },
+  recipient: { ...str, description: 'Person name, "Work AI", or "Personal AI"' },
+  why: str,
+  verdict: { type: 'string' as const, enum: ['delegate', 'defer', 'drop'] },
+};
+const cardProps = {
+  title: str,
+  target: { type: 'string' as const, enum: ['person', 'workAi', 'personalAi', 'none'] },
+  person_name: { ...str, description: 'Roster name when target is person' },
+  how: str,
+  confidence: { type: 'string' as const, enum: ['low', 'medium', 'high'] },
+  aversion: num01,
+  importance: num01,
+};
+
+export const CHAT_TOOLS: Anthropic.Messages.Tool[] = [
+  {
+    name: 'set_plan_order',
+    description: 'Reorder the plan. Pass card ids in the new order. Steps you leave out keep their relative order after the ones you list.',
+    input_schema: { type: 'object', properties: { card_ids: { type: 'array', items: str } }, required: ['card_ids'] },
+  },
+  {
+    name: 'update_step',
+    description: "Change a card's step in the plan: its ready action text, action type, recipient, group, reason, or verdict.",
+    input_schema: { type: 'object', properties: { card_id: str, ...stepProps }, required: ['card_id'] },
+  },
+  {
+    name: 'update_card',
+    description: 'Change a card: title (to shrink or reword it), delegation target, person, how, confidence, or matrix position.',
+    input_schema: { type: 'object', properties: { card_id: str, ...cardProps }, required: ['card_id'] },
+  },
+  {
+    name: 'add_card',
+    description: "Add a new card to today's board and slot its step into the plan. Use insert_before_card_id to place it; omit to put it at the end.",
+    input_schema: {
+      type: 'object',
+      properties: { ...cardProps, ...stepProps, insert_before_card_id: str },
+      required: ['title', 'aversion', 'importance', 'target', 'group', 'action_type', 'action_text', 'why'],
+    },
+  },
+  {
+    name: 'set_status',
+    description: 'Mark a card done, dropped, or put it back to active.',
+    input_schema: { type: 'object', properties: { card_id: str, status: { type: 'string', enum: ['done', 'dropped', 'active'] } }, required: ['card_id', 'status'] },
+  },
+  {
+    name: 'remember',
+    description: 'Save one durable learning to memory for future sessions.',
+    input_schema: { type: 'object', properties: { text: str }, required: ['text'] },
+  },
+  {
+    name: 'add_person',
+    description: 'Add a person to the roster.',
+    input_schema: { type: 'object', properties: { name: str, role: str, channel: { type: 'string', enum: ['chat', 'email'] } }, required: ['name'] },
+  },
+];
+
+export interface ChatTurn {
+  ctx: () => Ctx; // read fresh each round, since tools change the board
+  history: ChatMessage[];
+  userText: string;
+  onText: (soFar: string) => void;
+  /** Applies one tool call to the app. Returns a short result for Claude; throw to report a failure. */
+  exec: (name: string, input: Record<string, unknown>) => string;
+}
+
+/** One user turn: stream Claude's reply, applying tool calls to the board as they come. */
+export async function runChatTurn(turn: ChatTurn): Promise<string> {
+  const settings = turn.ctx().settings;
+  const client = claude(settings);
+  const messages: Anthropic.Messages.MessageParam[] = [
+    ...turn.history.map((m) => ({ role: m.role, content: m.text || '(no text)' }) as Anthropic.Messages.MessageParam),
+    { role: 'user', content: turn.userText },
+  ];
+
+  let text = '';
+  for (let round = 0; round < 8; round++) {
+    const base = text ? text + '\n\n' : '';
+    const stream = client.messages.stream({
+      model: settings.model,
+      max_tokens: 4000,
+      system: `${SYSTEM}\n\n# Current state\n${describeContext(turn.ctx())}`,
+      messages,
+      tools: CHAT_TOOLS,
+    });
+    let roundText = '';
+    stream.on('text', (delta) => {
+      roundText += delta;
+      turn.onText(base + roundText);
+    });
+    const msg = await stream.finalMessage();
+    if (roundText.trim()) text = base + roundText.trim();
+
+    const calls = msg.content.filter((b) => b.type === 'tool_use');
+    if (msg.stop_reason !== 'tool_use' || calls.length === 0) break;
+
+    const results: Anthropic.Messages.ToolResultBlockParam[] = [];
+    for (const call of calls) {
+      if (call.type !== 'tool_use') continue;
+      try {
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: turn.exec(call.name, call.input as Record<string, unknown>) });
+      } catch (e) {
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: e instanceof Error ? e.message : 'failed', is_error: true });
+      }
+    }
+    messages.push({ role: 'assistant', content: msg.content as Anthropic.Messages.ContentBlockParam[] }, { role: 'user', content: results });
+  }
+  return text;
+}
