@@ -2,12 +2,12 @@
 // These values are not secrets: they identify the project, and Firestore rules do the protecting.
 // While apiKey is empty the app runs in local mode: no sign in, data kept in this browser only.
 export const firebaseConfig = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyDLT2L_6LMk7hVYc-kUpNyjxh3XYYNOm3o',
+  authDomain: 'kickstart-d403b.firebaseapp.com',
+  projectId: 'kickstart-d403b',
+  storageBucket: 'kickstart-d403b.firebasestorage.app',
+  messagingSenderId: '224156736221',
+  appId: '1:224156736221:web:c941539b81d5f559f71934',
 };
 
 export const firebaseConfigured = firebaseConfig.apiKey !== '';

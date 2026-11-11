@@ -118,7 +118,7 @@ function DumpStep({ board }: { board: Card[] }) {
 
   return (
     <div className="dump">
-      <h1>What are you avoiding today?</h1>
+      <h1>What do you NOT want to do today?!</h1>
       <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each.</p>
       <input
         ref={input}
