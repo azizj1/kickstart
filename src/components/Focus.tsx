@@ -26,7 +26,7 @@ export function Focus() {
         <div className="side-tabs" role="tablist">
           {(['plan', 'board', 'chat'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'plan' ? 'Plan' : t === 'board' ? 'Board' : 'Chat with Claude'}
+              {t === 'plan' ? 'Plan' : t === 'board' ? 'Board' : 'Chat'}
             </button>
           ))}
         </div>

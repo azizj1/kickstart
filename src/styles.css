@@ -267,9 +267,9 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .side-tabs button { flex: 1; border: 0; background: none; padding: 8px; border-radius: 10px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .side-tabs button.on { background: var(--paper); color: var(--ink); }
 .side-body { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
-.side-body .matrix { aspect-ratio: 1; }
-.side-body .chip { max-width: 120px; font-size: 0.78rem; padding: 4px 8px; }
-.side-body .q { display: none; }
+.side-body .matrix, .delegate-board .matrix { aspect-ratio: 1; }
+.side-body .chip, .delegate-board .chip { max-width: 120px; font-size: 0.78rem; padding: 4px 8px; }
+.side-body .q, .delegate-board .q { display: none; }
 .summary { font-weight: 500; }
 .side-foot { margin-top: auto; padding-top: 8px; justify-content: space-between; }
 
