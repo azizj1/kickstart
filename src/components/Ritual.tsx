@@ -1,0 +1,365 @@
+import { useMemo, useRef, useState } from 'react';
+import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
+import { Matrix } from './Matrix';
+import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
+import { addDays, shortDay } from '../lib/dates';
+import { draftCheckIn, shrinkCard } from '../ai/small';
+import { explain } from '../ai/client';
+import type { Card, Confidence, RitualStep, Target } from '../types';
+
+const STEPS: { id: RitualStep; label: string }[] = [
+  { id: 'tray', label: 'Clear the tray' },
+  { id: 'dump', label: 'Write them down' },
+  { id: 'matrix', label: 'Place them' },
+  { id: 'delegate', label: 'Who could do it' },
+];
+
+export function Ritual() {
+  const step = useApp((s) => s.day.ritualStep);
+  const setStep = useApp((s) => s.setRitualStep);
+  const cards = useApp((s) => s.cards);
+  const today = useApp((s) => s.today);
+  const hasPlan = useApp((s) => !!s.day.plan);
+  const planning = useApp((s) => s.planning);
+  const buildPlan = useApp((s) => s.buildPlan);
+  const setScreen = useApp((s) => s.setScreen);
+
+  const board = useMemo(() => boardCards({ cards, today }), [cards, today]);
+  const tray = useMemo(() => trayCards({ cards }), [cards]);
+  const open = board.filter((c) => c.status === 'active');
+  const steps = tray.length ? STEPS : STEPS.filter((s) => s.id !== 'tray');
+  const idx = Math.max(0, steps.findIndex((s) => s.id === step));
+  const current = steps[idx].id;
+
+  const unplaced = open.filter((c) => c.x === null).length;
+  const unanswered = open.filter((c) => c.target === null).length;
+  const blocker =
+    open.length === 0 ? 'Write down at least one task first.'
+    : unplaced ? `${unplaced} card${unplaced === 1 ? ' is' : 's are'} not on the matrix yet.`
+    : unanswered ? `${unanswered} card${unanswered === 1 ? ' needs' : 's need'} a delegation answer.`
+    : '';
+
+  return (
+    <div className="ritual">
+      <ol className="stepper">
+        {steps.map((s, i) => (
+          <li key={s.id} className={i === idx ? 'on' : i < idx ? 'past' : ''}>
+            <button onClick={() => setStep(s.id)}>
+              <span className="n">{i + 1}</span>
+              {s.label}
+              {s.id === 'tray' && <span className="count">{tray.length}</span>}
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      <section className="ritual-body">
+        {current === 'tray' && <TrayStep tray={tray} />}
+        {current === 'dump' && <DumpStep board={board} />}
+        {current === 'matrix' && <MatrixStep board={board} />}
+        {current === 'delegate' && <DelegateStep board={board} />}
+      </section>
+
+      <footer className="ritual-foot">
+        {idx > 0 && <button className="btn" onClick={() => setStep(steps[idx - 1].id)}>Back</button>}
+        <span className="spacer" />
+        {hasPlan && <button className="btn" onClick={() => setScreen('auto')}>Back to the plan</button>}
+        {current !== 'delegate' ? (
+          <button className="btn primary" onClick={() => setStep(steps[idx + 1].id)}>
+            {current === 'tray' && tray.length ? 'Leave the rest to expire' : 'Next'}
+          </button>
+        ) : (
+          <>
+            {blocker && <span className="hint">{blocker}</span>}
+            <button className="btn primary big" disabled={!!blocker || planning} onClick={() => buildPlan()}>
+              {planning ? 'Claude is building your plan' : hasPlan ? 'Rebuild my plan' : 'Build my plan'}
+            </button>
+          </>
+        )}
+      </footer>
+    </div>
+  );
+}
+
+/* ---------- Step: write them down ---------- */
+
+function DumpStep({ board }: { board: Card[] }) {
+  const addCards = useApp((s) => s.addCards);
+  const removeCard = useApp((s) => s.removeCard);
+  const patchCard = useApp((s) => s.patchCard);
+  const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+
+  const add = (raw: string) => {
+    const titles = raw.split('\n').map((t) => t.trim()).filter(Boolean);
+    if (titles.length) addCards(titles);
+    setText('');
+  };
+
+  return (
+    <div className="dump">
+      <h1>What are you avoiding today?</h1>
+      <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each.</p>
+      <input
+        ref={input}
+        autoFocus
+        className="dump-input"
+        placeholder="Reply to the reorg thread"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && add(text)}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData('text');
+          if (pasted.includes('\n')) {
+            e.preventDefault();
+            add(text + pasted);
+          }
+        }}
+      />
+      <ul className="dump-list">
+        {board.filter((c) => c.status === 'active').map((c) => (
+          <li key={c.id}>
+            <input
+              defaultValue={c.title}
+              onBlur={(e) => e.target.value.trim() && e.target.value !== c.title && patchCard(c.id, { title: e.target.value.trim() })}
+              aria-label="Task title"
+            />
+            {c.generation > 0 && <span className="tag">smaller rewrite</span>}
+            {c.kind !== 'task' && <span className="tag">follow up</span>}
+            <button className="x" onClick={() => removeCard(c.id)} aria-label={`Remove ${c.title}`}>Remove</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------- Step: place them ---------- */
+
+function MatrixStep({ board }: { board: Card[] }) {
+  const patchCard = useApp((s) => s.patchCard);
+  return (
+    <div className="matrix-step">
+      <div className="step-head">
+        <h1>How much do you dread it, and how much does it matter?</h1>
+        <p className="lede">Drag each card onto the board. Go with your gut; a few seconds per card.</p>
+      </div>
+      <Matrix cards={board.filter((c) => c.status === 'active')} onPlace={(id, x, y) => patchCard(id, { x, y })} showDock />
+    </div>
+  );
+}
+
+/* ---------- Step: who could do it ---------- */
+
+function DelegateStep({ board }: { board: Card[] }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const open = board.filter((c) => c.status === 'active');
+  const sorted = [...open].sort((a, b) => (b.y ?? -1) - (a.y ?? -1));
+  return (
+    <div className="delegate">
+      <div className="delegate-list">
+        <h1>How could you hand each one off?</h1>
+        <p className="lede">Most important first. One tap each; say how only when someone else could do it.</p>
+        {sorted.map((c) => (
+          <DelegateRow key={c.id} card={c} onHover={setHover} />
+        ))}
+      </div>
+      <aside className="delegate-board">
+        <Matrix cards={open} highlightId={hover} />
+      </aside>
+    </div>
+  );
+}
+
+function DelegateRow({ card, onHover }: { card: Card; onHover: (id: string | null) => void }) {
+  const setDelegation = useApp((s) => s.setDelegation);
+  const patchCard = useApp((s) => s.patchCard);
+  const delegatable = card.target !== null && card.target !== 'none';
+  return (
+    <div className={'drow' + (card.target === null ? ' todo' : '')} onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)}>
+      <p className="drow-title">{card.title}</p>
+      <div className="seg" role="group" aria-label="Who could do it">
+        {TARGETS.map((t) => (
+          <button key={t.id} className={card.target === t.id ? 'on' : ''} onClick={() => setDelegation(card.id, t.id, card.personId)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {card.target === 'person' && <PersonPicker value={card.personId} onPick={(id) => setDelegation(card.id, 'person', id)} />}
+      {delegatable && (
+        <div className="drow-more">
+          <input
+            placeholder="How? One line"
+            defaultValue={card.how ?? ''}
+            onBlur={(e) => e.target.value !== (card.how ?? '') && patchCard(card.id, { how: e.target.value })}
+          />
+          <div className="seg small" role="group" aria-label="Confidence it lands">
+            <span className="seg-label">Will it land?</span>
+            {(['low', 'medium', 'high'] as Confidence[]).map((c) => (
+              <button key={c} className={card.confidence === c ? 'on' : ''} onClick={() => patchCard(card.id, { confidence: c })}>
+                {c[0].toUpperCase() + c.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Step: clear the tray ---------- */
+
+function TrayStep({ tray }: { tray: Card[] }) {
+  return (
+    <div className="tray">
+      <h1>Left over from last time</h1>
+      <p className="lede">
+        Anything you leave here is archived the next day you open Kickstart. To keep a task you never handed off, rewrite it smaller.
+      </p>
+      {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
+      {tray.map((c) =>
+        c.expiringFrom === 'fired' || c.expiringFrom === 'sleeping' ? <HandedOffTray key={c.id} card={c} /> : <TaskTray key={c.id} card={c} />,
+      )}
+    </div>
+  );
+}
+
+/** A task he never handed off: done, drop, keep (smaller rewrite required), or hand off. */
+function TaskTray({ card }: { card: Card }) {
+  const finish = useApp((s) => s.trayFinish);
+  const keep = useApp((s) => s.trayKeep);
+  const handOff = useApp((s) => s.trayHandOff);
+  const [mode, setMode] = useState<'idle' | 'keep' | 'handoff'>('idle');
+  const [smaller, setSmaller] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [target, setTarget] = useState<Exclude<Target, 'none'>>('person');
+  const [personId, setPersonId] = useState<string | undefined>(card.personId);
+
+  const shrink = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setSmaller(await shrinkCard(buildCtx(useApp.getState()), card));
+    } catch (e) {
+      setErr(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="tcard">
+      <p className="tcard-title">{card.title}</p>
+      {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
+      {mode === 'idle' && (
+        <div className="row">
+          <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
+          <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
+          <button className="btn" onClick={() => setMode('keep')}>Keep, but smaller</button>
+          <button className="btn" onClick={() => setMode('handoff')}>Hand it off</button>
+        </div>
+      )}
+      {mode === 'keep' && (
+        <div className="tcard-form">
+          <label htmlFor={'sm' + card.id}>What is a smaller version you can finish today?</label>
+          <input id={'sm' + card.id} autoFocus value={smaller} onChange={(e) => setSmaller(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && keep(card.id, smaller)} />
+          <div className="row">
+            <button className="btn primary" disabled={!smaller.trim()} onClick={() => keep(card.id, smaller)}>Keep this version</button>
+            <button className="btn" disabled={busy} onClick={shrink}>{busy ? 'Thinking' : 'Shrink it for me'}</button>
+            <button className="link" onClick={() => setMode('idle')}>Cancel</button>
+          </div>
+          {err && <p className="inline-error">{err}</p>}
+        </div>
+      )}
+      {mode === 'handoff' && (
+        <div className="tcard-form">
+          <div className="seg" role="group" aria-label="Hand it to">
+            {TARGETS.filter((t) => t.id !== 'none').map((t) => (
+              <button key={t.id} className={target === t.id ? 'on' : ''} onClick={() => setTarget(t.id as Exclude<Target, 'none'>)}>{t.label}</button>
+            ))}
+          </div>
+          {target === 'person' && <PersonPicker value={personId} onPick={setPersonId} />}
+          <div className="row">
+            <button className="btn primary" disabled={target === 'person' && !personId} onClick={() => handOff(card.id, target, personId)}>Move to today</button>
+            <button className="link" onClick={() => setMode('idle')}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A card he handed off earlier, or a follow up that has come due. */
+function HandedOffTray({ card }: { card: Card }) {
+  const today = useApp((s) => s.today);
+  const person = useApp((s) => s.settings.roster.find((p) => p.id === card.personId));
+  const finish = useApp((s) => s.trayFinish);
+  const followToday = useApp((s) => s.trayFollowUpToday);
+  const followLater = useApp((s) => s.trayFollowUpLater);
+  const dateInput = useRef<HTMLInputElement>(null);
+  const [date, setDate] = useState(today);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const who = targetName(card.target, person);
+  const subject = card.note ?? card.title;
+  const isCheck = card.kind === 'responseCheck';
+  const later = date > today;
+  const dateLabel = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : shortDay(date);
+  const template = `Hi${person ? ' ' + person.name.split(' ')[0] : ''}, checking in on this: ${subject}. Where does it stand?`;
+
+  const draftIt = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setDraft(await draftCheckIn(buildCtx(useApp.getState()), card, date));
+    } catch (e) {
+      setErr(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="tcard">
+      <p className="tcard-kicker">
+        {isCheck ? `Did ${who} respond?` : card.kind === 'followup' ? `Follow up with ${who} is due` : `You handed this to ${who}`}
+      </p>
+      <p className="tcard-title">{subject}</p>
+      <div className="row">
+        <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
+        <span className="follow">
+          <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>
+            {isCheck ? 'Nudge again' : 'Follow up'}
+          </button>
+          <button className="datechip" onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.focus()} aria-label="Pick the follow up day">
+            {dateLabel}
+          </button>
+          <input ref={dateInput} type="date" className="date-hidden" min={today} value={date} onChange={(e) => setDate(e.target.value || today)} tabIndex={-1} />
+        </span>
+      </div>
+      {later && (
+        <div className="tcard-form sendlater">
+          <p>
+            Schedule a send later message to {who} now, for {shortDay(date)} or the day before. Then you don't have to remember.
+          </p>
+          <textarea rows={3} value={draft || template} onChange={(e) => setDraft(e.target.value)} />
+          <div className="row">
+            <CopyButton text={draft || template} label="Copy message" className="btn" />
+            <button className="btn" disabled={busy} onClick={draftIt}>{busy ? 'Drafting' : 'Draft it with Claude'}</button>
+          </div>
+          {err && <p className="inline-error">{err}</p>}
+          <div className="row">
+            <button className="btn primary" onClick={() => followLater(card.id, date, true)}>Scheduled it</button>
+            <button className="btn" onClick={() => followLater(card.id, date, false)}>Just remind me {dateLabel}</button>
+          </div>
+          <p className="hint">
+            "Scheduled it" brings this back the day after, asking whether they responded.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

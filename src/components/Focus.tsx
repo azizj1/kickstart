@@ -1,0 +1,365 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { boardCards, currentStep, stepOpen, useApp } from '../store/app';
+import { Matrix } from './Matrix';
+import { CopyButton } from './common';
+import { fmt, timerValue, useNow } from './Timer';
+import type { Card, PlanStep, StepGroup } from '../types';
+
+const GROUP: Record<StepGroup, string> = {
+  handoff: 'Hand off',
+  hard_start: 'The hard one',
+  momentum: 'Keep moving',
+  low_importance: 'Low importance',
+};
+
+export function Focus() {
+  const [tab, setTab] = useState<'plan' | 'board' | 'chat'>('plan');
+  const chatBusy = useApp((s) => s.chatBusy);
+  useEffect(() => {
+    if (chatBusy) setTab('chat');
+  }, [chatBusy]);
+
+  return (
+    <div className="focus">
+      <Stage />
+      <aside className="side">
+        <div className="side-tabs" role="tablist">
+          {(['plan', 'board', 'chat'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+              {t === 'plan' ? 'Plan' : t === 'board' ? 'Board' : 'Chat with Claude'}
+            </button>
+          ))}
+        </div>
+        {tab === 'plan' && <PlanList />}
+        {tab === 'board' && <BoardTab />}
+        {tab === 'chat' && <Chat />}
+      </aside>
+    </div>
+  );
+}
+
+/* ---------- The stage: one step, one button ---------- */
+
+function Stage() {
+  const cards = useApp((s) => s.cards);
+  const day = useApp((s) => s.day);
+  const flash = useApp((s) => s.flash);
+  const step = useMemo(() => currentStep({ day, cards }), [day, cards]);
+  const plan = day.plan!;
+  const total = plan.steps.length;
+  const settled = plan.steps.filter((st) => !stepOpen(st, cards)).length;
+
+  if (!step) return <AllClear />;
+  const card = cards.find((c) => c.id === step.cardId)!;
+
+  return (
+    <section className="stage" key={step.cardId + (flash[step.cardId] ?? '')}>
+      <div className="progress" aria-label={`Step ${settled + 1} of ${total}`}>
+        <span className="progress-count">{settled + 1} of {total}</span>
+        <span className="progress-bar"><i style={{ width: `${(settled / total) * 100}%` }} /></span>
+        <span className="progress-group">{GROUP[step.group]}</span>
+      </div>
+      <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')}>{card.title}</h1>
+      <p className="stage-why">{step.why}</p>
+      <StepAction step={step} card={card} />
+    </section>
+  );
+}
+
+function StepAction({ step, card }: { step: PlanStep; card: Card }) {
+  const finish = useApp((s) => s.finishStep);
+  const skip = useApp((s) => s.skipStep);
+  const defer = useApp((s) => s.deferStep);
+  const editText = useApp((s) => s.editStepText);
+  const timer = useApp((s) => s.timer);
+  const mine = timer?.cardId === card.id ? timer : null;
+
+  const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
+  const verdictOnly = step.actionType === 'none';
+
+  return (
+    <>
+      {isHandoff && (
+        <div className="action">
+          <label htmlFor="draft">
+            {step.actionType === 'message' ? `Message for ${step.recipient || 'them'}` : `Prompt for ${step.recipient || 'your AI'}`}
+          </label>
+          <textarea id="draft" key={step.actionText} defaultValue={step.actionText} rows={Math.min(14, Math.max(4, Math.ceil(step.actionText.length / 70) + step.actionText.split('\n').length))}
+            onBlur={(e) => e.target.value !== step.actionText && editText(card.id, e.target.value)} />
+          <div className="row">
+            <CopyButton text={step.actionText} label={step.actionType === 'message' ? 'Copy message' : 'Copy prompt'} className="btn hot big" />
+            <button className="btn onink big" onClick={() => finish(card.id, 'fired')}>
+              {step.actionType === 'message' ? 'Sent it' : 'Pasted it'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step.actionType === 'timer' && (
+        <div className="action">
+          {!mine && (
+            <>
+              <p className="first-step"><span>First 5 minutes</span>{step.actionText}</p>
+              <div className="row">
+                <TimerStart cardId={card.id} />
+                <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>
+              </div>
+            </>
+          )}
+          {mine && <RunningTimer step={step} card={card} />}
+        </div>
+      )}
+
+      {verdictOnly && (
+        <div className="action">
+          <p className="first-step">
+            <span>Claude's call</span>
+            {step.verdict === 'drop' ? 'Drop it.' : step.verdict === 'delegate' ? 'Hand it to someone.' : 'Let it wait.'}
+          </p>
+          <div className="row">
+            {step.verdict === 'drop'
+              ? <button className="btn hot big" onClick={() => finish(card.id, 'dropped')}>Drop it</button>
+              : <button className="btn hot big" onClick={() => defer(card.id)}>Let it wait</button>}
+            <TimerStart cardId={card.id} label="Do it anyway" quiet />
+          </div>
+        </div>
+      )}
+
+      {!mine && (
+        <div className="stage-foot">
+          {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => finish(card.id, 'done')}>Mark done</button>}
+          <button className="link onink" onClick={() => skip(card.id)}>Skip for now</button>
+          {!verdictOnly && <button className="link onink" onClick={() => defer(card.id)}>Not today</button>}
+          {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function TimerStart({ cardId, label = 'Start 5 minutes', quiet }: { cardId: string; label?: string; quiet?: boolean }) {
+  const start = useApp((s) => s.startTimer);
+  return <button className={quiet ? 'btn onink big' : 'btn hot big'} onClick={() => start(cardId)}>{label}</button>;
+}
+
+function RunningTimer({ step, card }: { step: PlanStep; card: Card }) {
+  const timer = useApp((s) => s.timer)!;
+  const keepGoing = useApp((s) => s.timerKeepGoing);
+  const stop = useApp((s) => s.timerStop);
+  const finish = useApp((s) => s.finishStep);
+  const sendChat = useApp((s) => s.sendChat);
+  const now = useNow(true);
+  const v = timerValue(timer, now);
+
+  if (timer.mode === 'rang') {
+    return (
+      <div className="timer rang">
+        <p className="clock">0:00</p>
+        <p className="timer-note">Five minutes in. You started, which was the hard part.</p>
+        <div className="row">
+          <button className="btn hot big" onClick={keepGoing}>Keep going</button>
+          <button
+            className="btn onink big"
+            onClick={() => {
+              stop();
+              void sendChat(
+                `I worked on "${card.title}" (id ${card.id}) for 5 minutes and stopped. Shrink what remains: retitle the card to the next small piece and rewrite its first step. Ask me one short question first if you need to know how far I got.`,
+                `Stopped "${card.title}" after 5 minutes. Shrink what remains.`,
+              );
+            }}
+          >
+            Stop here
+          </button>
+          <button className="btn onink big" onClick={() => finish(card.id, 'done')}>It's done</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="timer">
+      <p className="clock">{timer.mode === 'up' ? '+' : ''}{fmt(v)}</p>
+      <p className="timer-note">{timer.mode === 'up' ? 'Past five minutes. No clock to beat now.' : step.actionText}</p>
+      <div className="row">
+        <button className="btn hot big" onClick={() => finish(card.id, 'done')}>Done</button>
+        <button className="btn onink big" onClick={stop}>Stop the timer</button>
+      </div>
+    </div>
+  );
+}
+
+function AllClear() {
+  const cards = useApp((s) => s.cards);
+  const today = useApp((s) => s.today);
+  const day = useApp((s) => s.day);
+  const board = boardCards({ cards, today });
+  const done = board.filter((c) => c.status === 'done').length;
+  const fired = board.filter((c) => c.status === 'fired').length;
+  const waiting = day.plan!.steps.filter((s) => s.deferred && cards.find((c) => c.id === s.cardId)?.status === 'active').length;
+  const mins = day.firstStartAt && day.plan ? Math.max(0, Math.round((day.firstStartAt - day.plan.generatedAt) / 60000)) : null;
+  return (
+    <section className="stage clear">
+      <h1 className="stage-title">Nothing left that needs you right now.</h1>
+      <p className="stage-why">
+        {done} done, {fired} handed off{waiting ? `, ${waiting} left to wait` : ''}.
+        {mins !== null && ` You started ${mins < 1 ? 'within a minute' : `${mins} minute${mins === 1 ? '' : 's'}`} after the plan was ready.`}
+      </p>
+      <p className="stage-why">Handed off cards come back in the tray next time, so you can check they landed.</p>
+    </section>
+  );
+}
+
+/* ---------- Side panel: plan list ---------- */
+
+function PlanList() {
+  const cards = useApp((s) => s.cards);
+  const plan = useApp((s) => s.day.plan)!;
+  const flash = useApp((s) => s.flash);
+  const reopen = useApp((s) => s.reopenCard);
+  const accept = useApp((s) => s.acceptChallenge);
+  const dismiss = useApp((s) => s.dismissChallenge);
+  const addCard = useApp((s) => s.addCardToPlan);
+  const setScreen = useApp((s) => s.setScreen);
+  const buildPlan = useApp((s) => s.buildPlan);
+  const planning = useApp((s) => s.planning);
+  const [title, setTitle] = useState('');
+  const nowId = useApp((s) => currentStep(s)?.cardId ?? null);
+
+  const challenges = plan.challenges.filter((c) => !c.dismissed && cards.find((x) => x.id === c.cardId)?.status === 'active');
+
+  return (
+    <div className="side-body">
+      {plan.summary && <p className="summary">{plan.summary}</p>}
+
+      {challenges.map((ch) => {
+        const c = cards.find((x) => x.id === ch.cardId)!;
+        return (
+          <div className="challenge" key={ch.cardId}>
+            <p className="challenge-head">You said you can't delegate "{c.title}". Claude disagrees.</p>
+            <p>{ch.suggestion}</p>
+            <div className="row">
+              <button className="btn small primary" onClick={() => accept(ch.cardId)}>Hand it off</button>
+              <button className="link" onClick={() => dismiss(ch.cardId)}>Keep it mine</button>
+            </div>
+          </div>
+        );
+      })}
+
+      <ol className="plan">
+        {plan.steps.map((st) => {
+          const c = cards.find((x) => x.id === st.cardId);
+          if (!c) return null;
+          const state = c.status === 'done' ? 'done' : c.status === 'fired' ? 'fired' : c.status === 'dropped' ? 'dropped' : st.deferred ? 'waiting' : 'open';
+          return (
+            <li key={st.cardId + (flash[st.cardId] ?? '')} className={`${state}${nowId === st.cardId ? ' now' : ''}${flash[st.cardId] ? ' flash' : ''}`}>
+              <span className="plan-title">{c.title}</span>
+              <span className="plan-meta">
+                {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'waiting' ? 'Waiting' : state === 'done' ? 'Done' : 'Dropped'}
+                {state !== 'open' && <button className="link" onClick={() => reopen(c.id)}>Reopen</button>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <form
+        className="quick-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void addCard(title);
+          setTitle('');
+        }}
+      >
+        <input placeholder="Something else came up" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Add a card" />
+        <button className="btn small" disabled={!title.trim()}>Add</button>
+      </form>
+      <p className="hint">Claude slots new cards into the plan without redoing it.</p>
+
+      <div className="row side-foot">
+        <button className="link" onClick={() => setScreen('ritual')}>Edit the board</button>
+        <button className="link" disabled={planning} onClick={() => buildPlan()}>{planning ? 'Rebuilding' : 'Rebuild the plan'}</button>
+      </div>
+    </div>
+  );
+}
+
+function BoardTab() {
+  const cards = useApp((s) => s.cards);
+  const today = useApp((s) => s.today);
+  const flash = useApp((s) => s.flash);
+  const patchCard = useApp((s) => s.patchCard);
+  const now = useApp((s) => currentStep(s)?.cardId ?? null);
+  return (
+    <div className="side-body">
+      <Matrix cards={boardCards({ cards, today })} highlightId={now} flash={flash} onPlace={(id, x, y) => patchCard(id, { x, y })} />
+      <p className="hint">Faded cards are finished or handed off. The outlined one is the current step.</p>
+    </div>
+  );
+}
+
+/* ---------- Side panel: chat ---------- */
+
+const STARTERS = ['Put the hard one after my 10 o\'clock', 'Make that message shorter and warmer', 'Split the biggest card in two'];
+
+function Chat() {
+  const chat = useApp((s) => s.day.chat);
+  const busy = useApp((s) => s.chatBusy);
+  const stream = useApp((s) => s.streamText);
+  const canUndo = useApp((s) => !!s.undo);
+  const send = useApp((s) => s.sendChat);
+  const undo = useApp((s) => s.undoLast);
+  const [text, setText] = useState('');
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [chat.length, stream]);
+
+  const submit = () => {
+    if (!text.trim() || busy) return;
+    void send(text.trim());
+    setText('');
+  };
+
+  return (
+    <div className="side-body chat">
+      <div className="chat-log">
+        {chat.length === 0 && !busy && (
+          <div className="chat-empty">
+            <p>Claude can see today's board and plan, and changes them directly. Try:</p>
+            {STARTERS.map((s) => (
+              <button key={s} className="pill" onClick={() => setText(s)}>{s}</button>
+            ))}
+          </div>
+        )}
+        {chat.map((m, i) => (
+          <div key={i} className={'msg ' + m.role}>
+            {m.text && <p>{m.text}</p>}
+            {m.edits && m.edits.length > 0 && (
+              <ul className="edits">{m.edits.map((e, j) => <li key={j}>{e}</li>)}</ul>
+            )}
+          </div>
+        ))}
+        {busy && <div className="msg assistant"><p>{stream || 'Working on it'}<span className="caret" /></p></div>}
+        <div ref={end} />
+      </div>
+      {canUndo && !busy && (
+        <button className="btn small undo" onClick={undo}>Undo Claude's last change</button>
+      )}
+      <div className="chat-input">
+        <textarea
+          rows={2}
+          placeholder="Change the plan, a draft, or a card"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <button className="btn primary" disabled={busy || !text.trim()} onClick={submit}>Send</button>
+      </div>
+    </div>
+  );
+}
