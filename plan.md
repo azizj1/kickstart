@@ -103,6 +103,7 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 * Done
 * Drop
 * Keep: he must **rewrite it smaller**, sized to finish by end of day, then place it fresh on the matrix. The old text is shown above an EMPTY field (not prefilled, or he would just press enter). A "Shrink it for me" button asks Claude for a smaller version he can accept or edit.
+* Keep as is: offered only for a card written less than 15 hours ago, such as one added the evening before with today in mind. The same card goes back on today's board with its text, matrix position, delegation answers, and lineage unchanged, and its rewrite count stays the same.
 * Hand off: pick a delegation target; no rewrite needed.
 * Ignore it: it archives on the next open.
 
