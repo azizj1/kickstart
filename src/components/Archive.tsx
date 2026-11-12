@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../store/app';
 import { prettyDay } from '../lib/dates';
+import { CardHistory } from './History';
 import type { Card } from '../types';
 
 /** What became of an archived card, as far as its fields can tell. */
@@ -12,6 +13,7 @@ export function ArchivePage() {
   const loadArchived = useApp((s) => s.loadArchived);
   const restore = useApp((s) => s.restoreCard);
   const setScreen = useApp((s) => s.setScreen);
+  const liveCards = useApp((s) => s.cards);
   const [cards, setCards] = useState<Card[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
@@ -19,6 +21,8 @@ export function ArchivePage() {
   useEffect(() => {
     loadArchived().then(setCards).catch(() => setFailed(true));
   }, [loadArchived]);
+
+  const pool = useMemo(() => [...liveCards, ...(cards ?? [])], [liveCards, cards]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,7 +53,10 @@ export function ArchivePage() {
               <ul className="archive">
                 {list.sort((a, b) => a.createdAt - b.createdAt).map((c) => (
                   <li key={c.id}>
-                    <span className="archive-title">{c.title}</span>
+                    <div>
+                      <span className="archive-title">{c.title}</span>
+                      <CardHistory card={c} pool={pool} />
+                    </div>
                     <span className="hint">{fate(c)}</span>
                     <button
                       className="link"

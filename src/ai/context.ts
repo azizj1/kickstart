@@ -1,3 +1,4 @@
+import { cardHistory } from '../lib/history';
 import type { Card, Day, Plan, Settings } from '../types';
 
 export interface Ctx {
@@ -6,11 +7,14 @@ export interface Ctx {
   board: Card[]; // today's cards
   tray: Card[];
   plan: Plan | null;
+  lineage?: Card[]; // live cards plus archived ancestors, for each card's earlier text
 }
+
+const clip = (t: string) => (t.length > 140 ? t.slice(0, 140) + '...' : t);
 
 const pct = (n: number | null) => (n === null ? 'unplaced' : `${Math.round(n * 100)}%`);
 
-export function describeCard(c: Card, settings: Settings): string {
+export function describeCard(c: Card, settings: Settings, lineage: Card[] = []): string {
   const parts = [`[${c.id}] "${c.title}"`, `aversion ${pct(c.x)}`, `importance ${pct(c.y)}`];
   if (c.target === 'person') {
     const p = settings.roster.find((r) => r.id === c.personId);
@@ -25,6 +29,8 @@ export function describeCard(c: Card, settings: Settings): string {
   if (c.kind !== 'task') parts.push(c.kind === 'followup' ? 'this is a follow up on an earlier handoff' : 'checking whether they responded');
   if (c.generation > 0) parts.push(`rewritten ${c.generation} time${c.generation === 1 ? '' : 's'} to keep it alive`);
   if (c.note) parts.push(`note: ${c.note}`);
+  const earlier = cardHistory(c, lineage, settings.roster).slice(0, 3);
+  if (earlier.length) parts.push(`earlier text, newest first: ${earlier.map((v) => JSON.stringify(clip(v.title))).join('; ')}`);
   return '- ' + parts.join(' | ');
 }
 
@@ -41,10 +47,10 @@ export function describeContext(ctx: Ctx): string {
   out.push('', '## What you have learned in earlier sessions');
   out.push(s.learnings.length ? s.learnings.map((l) => `- (${l.date}) ${l.text}`).join('\n') : '(nothing yet)');
   out.push('', "## Today's board");
-  out.push(ctx.board.length ? ctx.board.map((c) => describeCard(c, s)).join('\n') : '(empty)');
+  out.push(ctx.board.length ? ctx.board.map((c) => describeCard(c, s, ctx.lineage)).join('\n') : '(empty)');
   if (ctx.tray.length) {
     out.push('', '## Expiring tray (left over from an earlier day; archived unless the user acts today)');
-    out.push(ctx.tray.map((c) => describeCard(c, s)).join('\n'));
+    out.push(ctx.tray.map((c) => describeCard(c, s, ctx.lineage)).join('\n'));
   }
   if (ctx.plan) {
     out.push('', '## Current plan, in order');

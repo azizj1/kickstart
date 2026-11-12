@@ -13,6 +13,7 @@ const memoryBackend = (cards: Card[], day: DayDoc) => {
     saveCards: async (changed) => changed.forEach((c) => saved.set(c.id, c)),
     saveDay: async () => {},
     loadArchived: async () => [],
+    loadCards: async () => [],
   };
   return { backend, saved };
 };
@@ -22,7 +23,7 @@ const trayCard = (over: Partial<Card>): Card => ({
   x: 0.5, y: 0.5, target: 'none', generation: 0, expiringSince: '2026-11-12', expiringFrom: 'fired', ...over,
 });
 
-describe('turning a handed off tray card into a new task', () => {
+describe('turning a tray card into a new task', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 12, 9, 0));
@@ -56,7 +57,7 @@ describe('turning a handed off tray card into a new task', () => {
     expect(board[0].note).toBeUndefined();
   });
 
-  it('archives the old card with its text and delegation details intact', async () => {
+  it('marks the old card done with its text and delegation details intact', async () => {
     // given a card handed to a person yesterday, now in the tray
     const old = trayCard({
       title: 'Ask Priya for the Q4 numbers', target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high', firedAt: 1,
@@ -67,9 +68,9 @@ describe('turning a handed off tray card into a new task', () => {
     // when he turns it into a new task
     useApp.getState().trayConvert('old', 'Review the Q4 numbers Priya sent');
 
-    // then the old card is saved as archived history and the tray is empty
+    // then the old card is saved as done and the tray is empty
     expect(saved.get('old')).toMatchObject({
-      status: 'archived', endedAs: 'Turned into a new task', title: 'Ask Priya for the Q4 numbers',
+      status: 'done', completedAt: new Date(2026, 10, 12, 9, 0).getTime(), endedAs: 'Done, turned into a new task', title: 'Ask Priya for the Q4 numbers',
       target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high', firedAt: 1,
     });
     expect(trayCards(useApp.getState())).toEqual([]);
@@ -97,9 +98,23 @@ describe('turning a handed off tray card into a new task', () => {
     // when he turns it into a new task
     useApp.getState().trayConvert('old', 'Review the Q4 numbers');
 
-    // then a plain task is on the board and the check is archived
+    // then a plain task is on the board and the check is done
     expect(boardCards(useApp.getState())[0]).toMatchObject({ title: 'Review the Q4 numbers', kind: 'task', parentId: 'old' });
-    expect(saved.get('old')).toMatchObject({ status: 'archived', kind: 'responseCheck', endedAs: 'Turned into a new task' });
+    expect(saved.get('old')).toMatchObject({ status: 'done', kind: 'responseCheck', endedAs: 'Done, turned into a new task' });
+  });
+
+  it('converts a task he never handed off the same way', async () => {
+    // given an unfinished task from yesterday that was never handed off
+    const old = trayCard({ title: 'Call the plumber 555 0100', expiringFrom: 'active' });
+    const { backend, saved } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
+    await useApp.getState().init(backend, null);
+
+    // when he turns it into a new task
+    useApp.getState().trayConvert('old', 'Book the plumber visit');
+
+    // then the new task descends from it and the old one is done
+    expect(boardCards(useApp.getState())[0]).toMatchObject({ title: 'Book the plumber visit', parentId: 'old', generation: 0 });
+    expect(saved.get('old')).toMatchObject({ status: 'done', title: 'Call the plumber 555 0100' });
   });
 
   it('starts the ritual clock', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
+import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
 import { canKeepAsIs } from '../lib/rollover';
@@ -266,7 +267,7 @@ function TrayStep({ tray }: { tray: Card[] }) {
     <div className="tray">
       <h1>Left over from last time</h1>
       <p className="lede">
-        Anything you leave here is archived the next day you open Kickstart. To keep a task you never handed off, rewrite it smaller.
+        Anything you leave here is archived the next day you open Kickstart. To keep a task you never handed off, rewrite it smaller, or turn it into a new task.
       </p>
       {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
       {tray.map((c) =>
@@ -276,13 +277,30 @@ function TrayStep({ tray }: { tray: Card[] }) {
   );
 }
 
-/** A task he never handed off: done, drop, keep (rewritten smaller, or as is when written in the last 15 hours), or hand off. */
+/** The old card is marked done and a new task that descends from it goes on today's board. */
+function ConvertForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
+  const convert = useApp((s) => s.trayConvert);
+  const [title, setTitle] = useState('');
+  return (
+    <div className="tcard-form">
+      <label htmlFor={'nt' + card.id}>What do you need to do now?</label>
+      <input id={'nt' + card.id} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && convert(card.id, title)} />
+      <div className="row">
+        <button className="btn primary" disabled={!title.trim()} onClick={() => convert(card.id, title)}>Add to today</button>
+        <button className="link" onClick={onCancel}>Cancel</button>
+      </div>
+      <p className="hint">This one is marked done and stays in the new task's history.</p>
+    </div>
+  );
+}
+
+/** A task he never handed off: done, drop, keep (rewritten smaller, or as is when written in the last 15 hours), hand off, or turn into a new task. */
 function TaskTray({ card }: { card: Card }) {
   const finish = useApp((s) => s.trayFinish);
   const keep = useApp((s) => s.trayKeep);
   const keepAsIs = useApp((s) => s.trayKeepAsIs);
   const handOff = useApp((s) => s.trayHandOff);
-  const [mode, setMode] = useState<'idle' | 'keep' | 'handoff'>('idle');
+  const [mode, setMode] = useState<'idle' | 'keep' | 'handoff' | 'convert'>('idle');
   const [smaller, setSmaller] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -305,6 +323,7 @@ function TaskTray({ card }: { card: Card }) {
     <div className="tcard">
       <p className="tcard-title">{card.title}</p>
       {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
+      <CardHistory card={card} />
       {mode === 'idle' && (
         <div className="row">
           <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
@@ -312,6 +331,7 @@ function TaskTray({ card }: { card: Card }) {
           <button className="btn" onClick={() => setMode('keep')}>Keep, but smaller</button>
           {canKeepAsIs(card, Date.now()) && <button className="btn" onClick={() => keepAsIs(card.id)}>Keep as is</button>}
           <button className="btn" onClick={() => setMode('handoff')}>Hand it off</button>
+          <button className="btn" onClick={() => setMode('convert')}>Turn into a new task</button>
         </div>
       )}
       {mode === 'keep' && (
@@ -326,6 +346,7 @@ function TaskTray({ card }: { card: Card }) {
           {err && <p className="inline-error">{err}</p>}
         </div>
       )}
+      {mode === 'convert' && <ConvertForm card={card} onCancel={() => setMode('idle')} />}
       {mode === 'handoff' && (
         <div className="tcard-form">
           <div className="seg" role="group" aria-label="Hand it to">
@@ -351,9 +372,7 @@ function HandedOffTray({ card }: { card: Card }) {
   const finish = useApp((s) => s.trayFinish);
   const followToday = useApp((s) => s.trayFollowUpToday);
   const followLater = useApp((s) => s.trayFollowUpLater);
-  const convert = useApp((s) => s.trayConvert);
   const [converting, setConverting] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
   const dateInput = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState(today);
   const [draft, setDraft] = useState('');
@@ -385,16 +404,8 @@ function HandedOffTray({ card }: { card: Card }) {
         {isCheck ? `Did ${who} respond?` : card.kind === 'followup' ? `Follow up with ${who} is due` : `You handed this to ${who}`}
       </p>
       <p className="tcard-title">{subject}</p>
-      {converting && (
-        <div className="tcard-form">
-          <label htmlFor={'nt' + card.id}>What do you need to do with it now?</label>
-          <input id={'nt' + card.id} autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && convert(card.id, newTitle)} />
-          <div className="row">
-            <button className="btn primary" disabled={!newTitle.trim()} onClick={() => convert(card.id, newTitle)}>Add to today</button>
-            <button className="link" onClick={() => setConverting(false)}>Cancel</button>
-          </div>
-        </div>
-      )}
+      <CardHistory card={card} />
+      {converting && <ConvertForm card={card} onCancel={() => setConverting(false)} />}
       {!converting && (
       <div className="row">
         <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>

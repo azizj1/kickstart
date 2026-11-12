@@ -51,6 +51,11 @@ describe('rollover', () => {
     expect(cards.map((c) => c.endedAs)).toEqual(['Done', 'Dropped']);
   });
 
+  it('keeps what a finished card already records about how it ended', () => {
+    const cards = open([card({ status: 'done', endedAs: 'Done, turned into a new task' })], '2026-11-11');
+    expect(cards[0]).toMatchObject({ status: 'archived', endedAs: 'Done, turned into a new task' });
+  });
+
   it('wakes a sleeping card on its wake day, or on the first open after it', () => {
     const sleeper = card({ status: 'sleeping', kind: 'responseCheck', wakeDay: '2026-11-14' });
     expect(rollover([sleeper], '2026-11-13')).toEqual([]);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, currentStep, stepOpen, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton } from './common';
+import { CardHistory } from './History';
 import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import type { Card, PlanStep, StepGroup } from '../types';
@@ -62,6 +63,7 @@ function Stage() {
       </div>
       <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')}>{card.title}</h1>
       <p className="stage-why">{step.why}</p>
+      <CardHistory card={card} />
       <StepAction step={step} card={card} />
     </section>
   );
@@ -258,6 +260,7 @@ function PlanList() {
                 {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'waiting' ? 'Waiting' : state === 'done' ? 'Done' : 'Dropped'}
                 {state !== 'open' && <button className="link" onClick={() => reopen(c.id)}>Reopen</button>}
               </span>
+              <CardHistory card={c} />
             </li>
           );
         })}

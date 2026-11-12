@@ -6,7 +6,8 @@ import type { Card, Day } from '../types';
  *  1. A card that entered the tray on a day before D is archived.
  *  2. An unfinished card (active or fired) from a board before D enters the tray, stamped with D.
  *  3. A sleeping card whose wake day is D or earlier enters the tray, stamped with D.
- *  Finished cards (done, dropped) from earlier boards are archived so the board starts clean.
+ *  Finished cards (done, dropped) from earlier boards are archived so the board starts clean,
+ *  keeping any `endedAs` already recorded on them.
  *
  * Each card is judged on the state it had BEFORE this open, so a card can never enter the tray
  * and be archived in the same open. That is what makes skipped days safe: a card always gets
@@ -34,7 +35,7 @@ export function rollover(cards: Card[], d: Day): Card[] {
     if (c.status === 'active' || c.status === 'fired') {
       changed.push({ ...c, status: 'expiring', expiringSince: d, expiringFrom: c.status });
     } else if (c.status === 'done' || c.status === 'dropped') {
-      changed.push({ ...c, status: 'archived', endedAs: c.status === 'done' ? 'Done' : 'Dropped' });
+      changed.push({ ...c, status: 'archived', endedAs: c.endedAs ?? (c.status === 'done' ? 'Done' : 'Dropped') });
     }
   }
   return changed;

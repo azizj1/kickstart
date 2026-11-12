@@ -4,6 +4,7 @@ import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
+import { keepRevision } from '../lib/history';
 import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
@@ -39,6 +40,7 @@ interface State {
   today: Day;
   settings: Settings;
   cards: Card[];
+  ancestors: Card[]; // archived cards that live cards descend from, kept for card history
   day: DayDoc;
   ritualClock: RitualClock; // live ritual time, kept in memory between saves to `day.ritualActiveMs`
   screen: Screen;
@@ -120,12 +122,16 @@ export const stepOpen = (step: PlanStep, cards: Card[]): boolean => {
 export const currentStep = (s: Pick<State, 'day' | 'cards'>): PlanStep | null =>
   s.day.plan?.steps.find((st) => stepOpen(st, s.cards)) ?? null;
 
-export const buildCtx = (s: Pick<State, 'today' | 'settings' | 'cards' | 'day'>): Ctx => ({
+/** Every card a history can draw on: the live cards plus their archived ancestors. */
+export const lineageCards = (s: Pick<State, 'cards' | 'ancestors'>): Card[] => [...s.cards, ...s.ancestors];
+
+export const buildCtx = (s: Pick<State, 'today' | 'settings' | 'cards' | 'ancestors' | 'day'>): Ctx => ({
   today: s.today,
   settings: s.settings,
   board: boardCards(s),
   tray: trayCards(s),
   plan: s.day.plan,
+  lineage: lineageCards(s),
 });
 
 const makeCard = (today: Day, title: string, extra: Partial<Card> = {}): Card => ({
@@ -154,8 +160,12 @@ export const useApp = create<State>((set, get) => {
     const merged = s.cards.map((c) => byId.get(c.id) ?? c);
     for (const c of changed) if (!s.cards.some((x) => x.id === c.id)) merged.push(c);
     const now = Date.now();
+    // An archived card stays reachable as an ancestor; a card that came back to life leaves that list.
+    const archived = changed.filter((c) => c.status === 'archived');
+    const touched = archived.length > 0 || s.ancestors.some((a) => byId.has(a.id));
     set({
       cards: merged,
+      ancestors: touched ? [...s.ancestors.filter((a) => !byId.has(a.id)), ...archived] : s.ancestors,
       flash: flash ? { ...s.flash, ...Object.fromEntries(changed.map((c) => [c.id, now])) } : s.flash,
     });
     void live(get()).saveCards(changed).catch(reportSave);
@@ -189,6 +199,20 @@ export const useApp = create<State>((set, get) => {
     const settings = { ...get().settings, ...patch };
     set({ settings });
     void live(get()).saveSettings(settings).catch(reportSave);
+  };
+
+  /** Load the archived cards that live cards descend from, following parentId up each chain. */
+  const loadAncestors = async () => {
+    const have = new Set(lineageCards(get()).map((c) => c.id));
+    let wanted = lineageCards(get());
+    for (let depth = 0; depth < 50; depth++) {
+      const missing = [...new Set(wanted.map((c) => c.parentId).filter((id): id is string => !!id && !have.has(id)))];
+      if (missing.length === 0) return;
+      wanted = await live(get()).loadCards(missing);
+      if (wanted.length === 0) return;
+      for (const c of wanted) have.add(c.id);
+      set({ ancestors: [...get().ancestors, ...wanted] });
+    }
   };
 
   const reportSave = () => set({ error: 'Could not save your last change. Check your connection.' });
@@ -300,7 +324,7 @@ export const useApp = create<State>((set, get) => {
       case 'update_card': {
         const c = need(str('card_id'));
         const patch = cardPatch();
-        putCards([{ ...c, ...patch }], true);
+        putCards([keepRevision(c, { ...c, ...patch }, 'chat', Date.now())], true);
         edits.push(patch.title && patch.title !== c.title ? `Renamed "${c.title}" to "${patch.title}"` : `Updated "${c.title}"`);
         return 'Card updated.';
       }
@@ -351,6 +375,7 @@ export const useApp = create<State>((set, get) => {
     today: todayNow(),
     settings: emptySettings(),
     cards: [],
+    ancestors: [],
     day: emptyDay(todayNow()),
     ritualClock: pausedClock(),
     screen: 'auto',
@@ -369,7 +394,8 @@ export const useApp = create<State>((set, get) => {
         const data = await backend.load(today);
         const changed = rollover(data.cards, today);
         const byId = new Map(changed.map((c) => [c.id, c]));
-        const cards = data.cards.map((c) => byId.get(c.id) ?? c).filter((c) => c.status !== 'archived');
+        const rolled = data.cards.map((c) => byId.get(c.id) ?? c);
+        const cards = rolled.filter((c) => c.status !== 'archived');
         if (changed.length) await backend.saveCards(changed);
 
         const hasTray = cards.some((c) => c.status === 'expiring');
@@ -378,9 +404,11 @@ export const useApp = create<State>((set, get) => {
         if (ritualStep === 'tray' && !hasTray) ritualStep = 'dump';
 
         set({
-          phase: 'ready', settings: data.settings, cards, day: { ...data.day, ritualStep },
-          ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null,
+          phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null,
         });
+        // Card history reads the ancestors; the ritual can start while they load.
+        void loadAncestors().catch(() => {});
       } catch (e) {
         set({ phase: 'failed', loadError: e instanceof Error ? e.message : 'Could not load your data.' });
       }
@@ -414,7 +442,7 @@ export const useApp = create<State>((set, get) => {
 
     patchCard(id, patch) {
       const c = card(id);
-      if (c) putCards([{ ...c, ...patch }]);
+      if (c) putCards([keepRevision(c, { ...c, ...patch }, 'edit', Date.now())]);
     },
 
     removeCard(id) {
@@ -486,7 +514,7 @@ export const useApp = create<State>((set, get) => {
       if (!c) return;
       // "Scheduled it" means a send later message goes out on `date`, so the card comes back the day after
       // to ask whether they responded. Otherwise it simply comes back on `date` as a reminder.
-      putCards([{
+      putCards([keepRevision(c, {
         ...c,
         status: 'sleeping',
         kind: scheduled ? 'responseCheck' : 'followup',
@@ -494,16 +522,16 @@ export const useApp = create<State>((set, get) => {
         wakeDay: scheduled ? addDays(date, 1) : date,
         expiringSince: undefined,
         expiringFrom: undefined,
-      }]);
+      }, 'followUp', Date.now())]);
     },
 
     trayConvert(id, title) {
       const c = card(id);
       if (!c || !title.trim()) return;
-      // The handoff came back as new work. The old card is archived as history; the new task starts fresh on
-      // today's board and descends from it. Generation counts keep rewrites, so it carries over unchanged.
+      // The old card is marked done and stays as history; the new task starts fresh on today's board and
+      // descends from it. Generation counts keep rewrites, so it carries over unchanged.
       putCards([
-        { ...c, status: 'archived', endedAs: 'Turned into a new task' },
+        { ...c, status: 'done', completedAt: Date.now(), endedAs: 'Done, turned into a new task' },
         makeCard(get().today, title, { parentId: c.id, generation: c.generation }),
       ]);
     },

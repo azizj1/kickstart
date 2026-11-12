@@ -76,7 +76,7 @@ Additional plan behavior:
 * The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, and write to memory.
 * Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
 * **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
-* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite history, and the memory page.
+* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite count and earlier text, and the memory page.
 * The conversation resets each day along with the board.
 
 ## 3. Work versus personal
@@ -107,7 +107,17 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 * Hand off: pick a delegation target; no rewrite needed.
 * Ignore it: it archives on the next open.
 
-**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. This is invisible in the UI but given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+**Any card in the tray** (handed off or not, including due follow ups and "Did they respond?" cards) can be turned into a new task, for when the old one is finished and has left new work behind. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is marked done, recorded as "Done, turned into a new task", with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged.
+
+**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. It is given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+
+**Card history:** every earlier version of a card's text stays recoverable, so a detail written on the first version (a phone number, a name) survives a smaller rewrite.
+
+* A tray action that makes a new card (keep smaller, hand off, follow up, turn into a new task) retires the old card and points the new one at it with `parentId`. The archived ancestors of the live cards are loaded when the app opens.
+* An edit in place (retitling a card in the dump list, or the chat agent shrinking or rewording a card) records the replaced text on the card itself in `revisions`.
+* `cardHistory` in `src/lib/history.ts` merges both into one list, newest first: the text, when it was current, what happened to it, and where an ancestor stood (for example "handed to Work AI"). A version whose words the next version still carries is left out.
+* A card with earlier versions shows a quiet "History" control in the tray, the focus view, the plan list, and the Archive page. Opening it lists the earlier text, selectable for copying. A card with no earlier versions shows nothing.
+* Claude sees up to three earlier titles per card in its context.
 
 **A card he delegated (fired) on a previous day:**
 * "It came back, done"
@@ -116,7 +126,6 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
   * If a future date: the app shows a hint to schedule a send later message to that person right now, for that date or the day before, with a drafted check in message ready to copy. Then:
     * "Scheduled it": the card sleeps and reappears in the tray **the day after the scheduled send date**, asking "Did they respond?" with two exits: done, or nudge again (new draft, new date).
     * "Just remind me": the card sleeps and appears in the tray on the chosen date as a follow up.
-* "Turn into a new task": for when the handoff came back with new work for him. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is archived as "Turned into a new task" with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged. Due follow ups and "Did they respond?" cards offer the same exit.
 * Ignore it: it archives like the rest.
 
 Sleeping cards are the only future dated items in the app, and they exist only for follow ups.
@@ -185,6 +194,8 @@ users/{uid}/cards/{cardId}       one document per card
   expiringFrom        the status it had before entering the tray (active or fired etc.)
   wakeDay             for sleeping cards
   parentId, generation   lineage for rewritten cards
+  revisions: [{ title, note, at, reason }]   text replaced by an edit in place, oldest first;
+                      at is when it was replaced, reason is edit | chat | followUp
   startedAt, firedAt, completedAt
 
 users/{uid}/days/{YYYY-MM-DD}    one document per day
@@ -202,6 +213,7 @@ users/{uid}/days/{YYYY-MM-DD}    one document per day
 src/types.ts              data model types
 src/lib/rollover.ts       the Expiring tray rules (pure function, unit tested)
 src/lib/ritualClock.ts    ritual clock arithmetic and duration format (pure functions, unit tested)
+src/lib/history.ts        a card's earlier versions from its ancestors and revisions (pure, unit tested)
 src/lib/dates.ts          local calendar day helpers
 src/store/storage.ts      storage interface, Firestore and local storage backends
 src/store/app.ts          app state and all actions (zustand)
