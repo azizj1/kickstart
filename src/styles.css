@@ -337,6 +337,22 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .archive li { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; }
 .archive-title { font-weight: 600; }
 
+/* ---------- Card history: one quiet word until opened ---------- */
+
+.history { font-size: 0.88rem; }
+.history summary { display: inline-block; list-style: none; cursor: pointer; opacity: 0.65; text-decoration: underline; text-underline-offset: 3px; }
+.history summary::-webkit-details-marker { display: none; }
+.history summary:hover, .history[open] summary { opacity: 1; }
+.history ol {
+  list-style: none; margin: 8px 0 2px; padding: 0 0 0 12px;
+  border-left: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.history li { display: flex; flex-direction: column; }
+.history-text { user-select: text; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-when { opacity: 0.65; font-size: 0.82rem; }
+.plan .history { grid-column: 2; }
+
 /* ---------- Motion: only to show what Claude changed ---------- */
 
 .flash { animation: flash 1.6s ease-out; }

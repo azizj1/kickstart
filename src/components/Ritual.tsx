@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
+import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { fmt, useNow } from './Timer';
 import { draftCheckIn, shrinkCard } from '../ai/small';
@@ -275,6 +276,7 @@ function TaskTray({ card }: { card: Card }) {
     <div className="tcard">
       <p className="tcard-title">{card.title}</p>
       {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
+      <CardHistory card={card} />
       {mode === 'idle' && (
         <div className="row">
           <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
@@ -351,6 +353,7 @@ function HandedOffTray({ card }: { card: Card }) {
         {isCheck ? `Did ${who} respond?` : card.kind === 'followup' ? `Follow up with ${who} is due` : `You handed this to ${who}`}
       </p>
       <p className="tcard-title">{subject}</p>
+      <CardHistory card={card} />
       <div className="row">
         <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
         <span className="follow">

@@ -12,6 +12,16 @@ export type CardStatus =
   | 'sleeping' // a follow up waiting for its wake day
   | 'archived';
 
+export type RevisionReason = 'edit' | 'chat' | 'followUp';
+
+/** Text a card held before an in place edit replaced it. */
+export interface Revision {
+  title: string;
+  note?: string;
+  at: number; // when this text was replaced
+  reason: RevisionReason; // what replaced it: his own edit, the chat agent, or a follow up being scheduled
+}
+
 export interface Card {
   id: string;
   title: string;
@@ -31,6 +41,7 @@ export interface Card {
   wakeDay?: Day;
   parentId?: string;
   generation: number; // how many times this task has been rewritten to keep it
+  revisions?: Revision[]; // earlier text of this same card, oldest first
   startedAt?: number;
   firedAt?: number;
   completedAt?: number;

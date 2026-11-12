@@ -12,6 +12,8 @@ export interface Backend {
   saveCards(cards: Card[]): Promise<void>;
   saveDay(d: DayDoc): Promise<void>;
   loadArchived(): Promise<Card[]>;
+  /** Cards by id, whatever their status. Ids with no card are left out. */
+  loadCards(ids: string[]): Promise<Card[]>;
 }
 
 export function cloudBackend(uid: string): Backend {
@@ -50,6 +52,10 @@ export function cloudBackend(uid: string): Backend {
     async loadArchived() {
       const snap = await getDocs(query(cardsCol, where('status', '==', 'archived')));
       return snap.docs.map((d) => d.data() as Card);
+    },
+    async loadCards(ids) {
+      const snaps = await Promise.all(ids.map((id) => getDoc(doc(cardsCol, id))));
+      return snaps.filter((s) => s.exists()).map((s) => s.data() as Card);
     },
   };
 }
@@ -104,6 +110,9 @@ export function localBackend(): Backend {
     },
     async loadArchived() {
       return Object.values(data.cards).filter((c) => c.status === 'archived');
+    },
+    async loadCards(ids) {
+      return ids.map((id) => data.cards[id]).filter((c): c is Card => !!c);
     },
   };
 }

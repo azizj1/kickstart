@@ -74,7 +74,7 @@ Additional plan behavior:
 * The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, and write to memory.
 * Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
 * **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
-* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite history, and the memory page.
+* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite count and earlier text, and the memory page.
 * The conversation resets each day along with the board.
 
 ## 3. Work versus personal
@@ -104,7 +104,15 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 * Hand off: pick a delegation target; no rewrite needed.
 * Ignore it: it archives on the next open.
 
-**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. This is invisible in the UI but given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. It is given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+
+**Card history:** every earlier version of a card's text stays recoverable, so a detail written on the first version (a phone number, a name) survives a smaller rewrite.
+
+* A tray action that makes a new card (keep smaller, hand off, follow up) archives the old card and points the new one at it with `parentId`. The archived ancestors of the live cards are loaded when the app opens.
+* An edit in place (retitling a card in the dump list, or the chat agent shrinking or rewording a card) records the replaced text on the card itself in `revisions`.
+* `cardHistory` in `src/lib/history.ts` merges both into one list, newest first: the text, when it was current, what happened to it, and where an ancestor stood (for example "handed to Work AI"). A version whose words the next version still carries is left out.
+* A card with earlier versions shows a quiet "History" control in the tray, the focus view, the plan list, and the Archive page. Opening it lists the earlier text, selectable for copying. A card with no earlier versions shows nothing.
+* Claude sees up to three earlier titles per card in its context.
 
 **A card he delegated (fired) on a previous day:**
 * "It came back, done"
@@ -181,6 +189,8 @@ users/{uid}/cards/{cardId}       one document per card
   expiringFrom        the status it had before entering the tray (active or fired etc.)
   wakeDay             for sleeping cards
   parentId, generation   lineage for rewritten cards
+  revisions: [{ title, note, at, reason }]   text replaced by an edit in place, oldest first;
+                      at is when it was replaced, reason is edit | chat | followUp
   startedAt, firedAt, completedAt
 
 users/{uid}/days/{YYYY-MM-DD}    one document per day
@@ -196,6 +206,7 @@ users/{uid}/days/{YYYY-MM-DD}    one document per day
 ```
 src/types.ts              data model types
 src/lib/rollover.ts       the Expiring tray rules (pure function, unit tested)
+src/lib/history.ts        a card's earlier versions from its ancestors and revisions (pure, unit tested)
 src/lib/dates.ts          local calendar day helpers
 src/store/storage.ts      storage interface, Firestore and local storage backends
 src/store/app.ts          app state and all actions (zustand)
