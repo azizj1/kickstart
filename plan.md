@@ -76,6 +76,7 @@ Additional plan behavior:
 * The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, and write to memory.
 * Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
 * **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
+* **Pointing at a card.** Highlighting text on a card (its title, the reason, or the action text in the focus view; a title in the plan list) brings up a small box beside the selection with a one line input. The box appears without taking focus, so the highlighted text can still be copied. Sending opens the chat tab and attaches a reference to the message: the card, the field, and the exact highlighted text. The transcript shows the quote above the message. Claude gets the reference with that turn and with every replay of it, and edits only the highlighted part when asked for a change.
 * Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite count and earlier text, and the memory page.
 * The conversation resets each day along with the board.
 
@@ -201,7 +202,8 @@ users/{uid}/cards/{cardId}       one document per card
 users/{uid}/days/{YYYY-MM-DD}    one document per day
   ritualStep
   plan: { summary, steps[], challenges[], generatedAt }
-  chat: [{ role, text }]
+  chat: [{ role, text, edits, ref }]
+    ref: { cardId, title, field, quote }   card text highlighted for a user message
   firstStartAt
   ritualStartedAt, ritualEndedAt   wall clock stamps for the first action and the first plan
   ritualActiveMs      ritual time with the page open and visible; the clock reads this, and treats a missing value as zero
@@ -215,6 +217,7 @@ src/lib/rollover.ts       the Expiring tray rules (pure function, unit tested)
 src/lib/ritualClock.ts    ritual clock arithmetic and duration format (pure functions, unit tested)
 src/lib/history.ts        a card's earlier versions from its ancestors and revisions (pure, unit tested)
 src/lib/dates.ts          local calendar day helpers
+src/lib/chatRef.ts        card references for chat: locating a highlight, the block Claude reads (pure, unit tested)
 src/store/storage.ts      storage interface, Firestore and local storage backends
 src/store/app.ts          app state and all actions (zustand)
 src/ai/client.ts          Claude client (browser, user's key)

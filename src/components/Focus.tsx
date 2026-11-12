@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, currentStep, stepOpen, useApp } from '../store/app';
 import { Matrix } from './Matrix';
+import { AskPopover } from './AskPopover';
 import { CopyButton } from './common';
 import { CardHistory } from './History';
 import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
+import { truncateQuote } from '../lib/chatRef';
 import type { Card, PlanStep, StepGroup } from '../types';
 
 const GROUP: Record<StepGroup, string> = {
@@ -36,6 +38,7 @@ export function Focus() {
         {tab === 'board' && <BoardTab />}
         {tab === 'chat' && <Chat />}
       </aside>
+      <AskPopover />
     </div>
   );
 }
@@ -55,14 +58,14 @@ function Stage() {
   const card = cards.find((c) => c.id === step.cardId)!;
 
   return (
-    <section className="stage" key={step.cardId + (flash[step.cardId] ?? '')}>
+    <section className="stage" key={step.cardId + (flash[step.cardId] ?? '')} data-card-id={card.id}>
       <div className="progress" aria-label={`Step ${settled + 1} of ${total}`}>
         <span className="progress-count">{settled + 1} of {total}</span>
         <span className="progress-bar"><i style={{ width: `${(settled / total) * 100}%` }} /></span>
         <span className="progress-group">{GROUP[step.group]}</span>
       </div>
-      <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')}>{card.title}</h1>
-      <p className="stage-why">{step.why}</p>
+      <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')} data-card-field="title">{card.title}</h1>
+      <p className="stage-why" data-card-field="why">{step.why}</p>
       <CardHistory card={card} />
       <StepAction step={step} card={card} />
     </section>
@@ -87,7 +90,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
           <label htmlFor="draft">
             {step.actionType === 'message' ? `Message for ${step.recipient || 'them'}` : `Prompt for ${step.recipient || 'your AI'}`}
           </label>
-          <textarea id="draft" key={step.actionText} defaultValue={step.actionText} rows={Math.min(14, Math.max(4, Math.ceil(step.actionText.length / 70) + step.actionText.split('\n').length))}
+          <textarea id="draft" data-card-field="action" key={step.actionText} defaultValue={step.actionText} rows={Math.min(14, Math.max(4, Math.ceil(step.actionText.length / 70) + step.actionText.split('\n').length))}
             onBlur={(e) => e.target.value !== step.actionText && editText(card.id, e.target.value)} />
           <div className="row">
             <CopyButton text={step.actionText} label={step.actionType === 'message' ? 'Copy message' : 'Copy prompt'} className="btn hot big" />
@@ -102,7 +105,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
         <div className="action">
           {!mine && (
             <>
-              <p className="first-step"><span>First 5 minutes</span>{step.actionText}</p>
+              <p className="first-step" data-card-field="action"><span>First 5 minutes</span>{step.actionText}</p>
               <div className="row">
                 <TimerStart cardId={card.id} />
                 <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>
@@ -181,7 +184,7 @@ function RunningTimer({ step, card }: { step: PlanStep; card: Card }) {
   return (
     <div className="timer">
       <p className="clock">{timer.mode === 'up' ? '+' : ''}{fmt(v)}</p>
-      <p className="timer-note">{timer.mode === 'up' ? 'Past five minutes. No clock to beat now.' : step.actionText}</p>
+      <p className="timer-note" data-card-field={timer.mode === 'up' ? undefined : 'action'}>{timer.mode === 'up' ? 'Past five minutes. No clock to beat now.' : step.actionText}</p>
       <div className="row">
         <button className="btn hot big" onClick={() => finish(card.id, 'done')}>Done</button>
         <button className="btn onink big" onClick={stop}>Stop the timer</button>
@@ -254,8 +257,8 @@ function PlanList() {
           if (!c) return null;
           const state = c.status === 'done' ? 'done' : c.status === 'fired' ? 'fired' : c.status === 'dropped' ? 'dropped' : st.deferred ? 'waiting' : 'open';
           return (
-            <li key={st.cardId + (flash[st.cardId] ?? '')} className={`${state}${nowId === st.cardId ? ' now' : ''}${flash[st.cardId] ? ' flash' : ''}`}>
-              <span className="plan-title">{c.title}</span>
+            <li key={st.cardId + (flash[st.cardId] ?? '')} className={`${state}${nowId === st.cardId ? ' now' : ''}${flash[st.cardId] ? ' flash' : ''}`} data-card-id={c.id}>
+              <span className="plan-title" data-card-field="title">{c.title}</span>
               <span className="plan-meta">
                 {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'waiting' ? 'Waiting' : state === 'done' ? 'Done' : 'Dropped'}
                 {state !== 'open' && <button className="link" onClick={() => reopen(c.id)}>Reopen</button>}
@@ -345,6 +348,12 @@ function Chat() {
         )}
         {chat.map((m, i) => (
           <div key={i} className={'msg ' + m.role}>
+            {m.ref && (
+              <blockquote className="msg-ref">
+                <span className="msg-ref-card">{m.ref.title}</span>
+                {truncateQuote(m.ref.quote)}
+              </blockquote>
+            )}
             {m.text && <p>{m.text}</p>}
             {m.edits && m.edits.length > 0 && (
               <ul className="edits">{m.edits.map((e, j) => <li key={j}>{e}</li>)}</ul>

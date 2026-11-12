@@ -260,7 +260,7 @@ main { flex: 1; padding: 28px; min-height: 0; }
   font-size: 1.02rem; padding: 14px 16px; max-width: 70ch;
 }
 .first-step { font-size: 1.35rem; line-height: 1.3; max-width: 34ch; }
-.first-step span { display: block; font-size: 0.95rem; font-weight: 600; color: var(--heat); margin-bottom: 4px; }
+.first-step span { -webkit-user-select: none; user-select: none; display: block; font-size: 0.95rem; font-weight: 600; color: var(--heat); margin-bottom: 4px; }
 .stage-foot { margin-top: auto; padding-top: 24px; display: flex; gap: 22px; flex-wrap: wrap; }
 .stage.clear { justify-content: center; }
 
@@ -304,9 +304,23 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .msg.user { align-self: flex-end; background: var(--cobalt); color: #fff; border-bottom-right-radius: 4px; }
 .msg.assistant { align-self: flex-start; background: var(--paper); border-bottom-left-radius: 4px; }
 .edits { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; color: var(--go); font-weight: 600; }
+.msg-ref { margin: 0 0 6px; padding-left: 9px; border-left: 2px solid rgba(255, 255, 255, 0.5); font-size: 0.86rem; color: rgba(255, 255, 255, 0.82); }
+.msg-ref-card { display: block; font-weight: 600; }
 .caret { display: inline-block; width: 7px; height: 1em; background: var(--cobalt); margin-left: 3px; vertical-align: text-bottom; animation: blink 1s steps(2) infinite; }
 .undo { align-self: flex-start; }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; }
+
+/* Ask chat about highlighted card text */
+.ask-pop {
+  position: fixed; z-index: 60; width: 320px; padding: 8px;
+  background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); border-radius: 14px;
+  box-shadow: 0 10px 24px rgba(22, 33, 58, 0.28);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ask-pop-row { display: flex; gap: 8px; align-items: center; }
+.ask-pop input { padding: 6px 10px; font-size: 0.95rem; }
+.ask-pop-quote { display: none; margin: 0 2px; padding-left: 9px; border-left: 2px solid var(--line); color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
+.ask-pop:focus-within .ask-pop-quote { display: block; }
 
 /* ---------- Settings ---------- */
 
