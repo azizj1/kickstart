@@ -3,6 +3,7 @@ import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { addDays, shortDay } from '../lib/dates';
+import { canKeepAsIs } from '../lib/rollover';
 import { fmt, useNow } from './Timer';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
@@ -247,10 +248,11 @@ function TrayStep({ tray }: { tray: Card[] }) {
   );
 }
 
-/** A task he never handed off: done, drop, keep (smaller rewrite required), or hand off. */
+/** A task he never handed off: done, drop, keep (rewritten smaller, or as is when written in the last 15 hours), or hand off. */
 function TaskTray({ card }: { card: Card }) {
   const finish = useApp((s) => s.trayFinish);
   const keep = useApp((s) => s.trayKeep);
+  const keepAsIs = useApp((s) => s.trayKeepAsIs);
   const handOff = useApp((s) => s.trayHandOff);
   const [mode, setMode] = useState<'idle' | 'keep' | 'handoff'>('idle');
   const [smaller, setSmaller] = useState('');
@@ -280,6 +282,7 @@ function TaskTray({ card }: { card: Card }) {
           <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
           <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
           <button className="btn" onClick={() => setMode('keep')}>Keep, but smaller</button>
+          {canKeepAsIs(card, Date.now()) && <button className="btn" onClick={() => keepAsIs(card.id)}>Keep as is</button>}
           <button className="btn" onClick={() => setMode('handoff')}>Hand it off</button>
         </div>
       )}

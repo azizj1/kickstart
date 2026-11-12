@@ -39,3 +39,26 @@ export function rollover(cards: Card[], d: Day): Card[] {
   }
   return changed;
 }
+
+/** A card written within this many hours can leave the tray unchanged. */
+export const KEEP_AS_IS_HOURS = 15;
+
+/**
+ * True when the card's text was written less than 15 hours before `now`. Such a card was added
+ * late the day before with today in mind, so it can be kept without a smaller rewrite.
+ * `createdAt` is the time the text was written: a smaller rewrite is a new card with a new
+ * `createdAt`, and a handoff copy carries the `createdAt` of the card it copies.
+ */
+export function canKeepAsIs(card: Card, now: number): boolean {
+  return now - card.createdAt < KEEP_AS_IS_HOURS * 60 * 60 * 1000;
+}
+
+/**
+ * The "Keep as is" tray exit: the same card goes back on today's board as an active card, with
+ * its text, matrix position, delegation answers, and lineage unchanged.
+ * Returns null when the card is outside the tray or `canKeepAsIs` is false.
+ */
+export function keepAsIs(card: Card, today: Day, now: number): Card | null {
+  if (card.status !== 'expiring' || !canKeepAsIs(card, now)) return null;
+  return { ...card, status: 'active', boardDay: today, expiringSince: undefined, expiringFrom: undefined };
+}

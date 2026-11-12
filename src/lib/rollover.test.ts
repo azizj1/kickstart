@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollover } from './rollover';
+import { canKeepAsIs, keepAsIs, rollover } from './rollover';
 import type { Card } from '../types';
 
 const card = (over: Partial<Card>): Card => ({
@@ -62,5 +62,100 @@ describe('rollover', () => {
     let cards = open([card({ status: 'sleeping', wakeDay: '2026-11-14' })], '2026-11-14');
     cards = open(cards, '2026-11-15');
     expect(cards[0].status).toBe('archived');
+  });
+});
+
+describe('canKeepAsIs', () => {
+  it('allows a card written one millisecond under 15 hours ago', () => {
+    // given a card written at time zero
+    const written = card({ createdAt: 0 });
+
+    // when checking it 14 hours, 59 minutes, 59.999 seconds later
+    const allowed = canKeepAsIs(written, 53_999_999);
+
+    // then it can be kept as is
+    expect(allowed).toBe(true);
+  });
+
+  it('refuses a card written exactly 15 hours ago', () => {
+    // given a card written at time zero
+    const written = card({ createdAt: 0 });
+
+    // when checking it exactly 15 hours later
+    const allowed = canKeepAsIs(written, 54_000_000);
+
+    // then it needs a smaller rewrite
+    expect(allowed).toBe(false);
+  });
+
+  it('refuses a card written the previous morning', () => {
+    // given a card written at time zero
+    const written = card({ createdAt: 0 });
+
+    // when checking it 24 hours later
+    const allowed = canKeepAsIs(written, 86_400_000);
+
+    // then it needs a smaller rewrite
+    expect(allowed).toBe(false);
+  });
+});
+
+describe('keepAsIs', () => {
+  it('puts a recent tray card back on the board for today, unchanged', () => {
+    // given a placed, delegated, once rewritten card that is in the tray 10 hours after it was written
+    const inTray = card({
+      id: 'c7', title: 'Draft the reorg reply', note: 'for Sam', boardDay: '2026-11-10', createdAt: 1_000,
+      status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active',
+      x: 0.9, y: 0.8, target: 'person', personId: 'p1', how: 'send the outline', confidence: 'high',
+      parentId: 'c3', generation: 1,
+    });
+
+    // when keeping it as is on the 11th
+    const kept = keepAsIs(inTray, '2026-11-11', 36_001_000);
+
+    // then the same card is active on the 11th with the tray fields cleared and everything else intact
+    expect(kept).toEqual({
+      id: 'c7', title: 'Draft the reorg reply', note: 'for Sam', kind: 'task', boardDay: '2026-11-11', createdAt: 1_000,
+      status: 'active', expiringSince: undefined, expiringFrom: undefined,
+      x: 0.9, y: 0.8, target: 'person', personId: 'p1', how: 'send the outline', confidence: 'high',
+      parentId: 'c3', generation: 1,
+    });
+  });
+
+  it('refuses a tray card written 15 hours ago or more', () => {
+    // given a tray card written at time zero
+    const inTray = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active' });
+
+    // when keeping it as is exactly 15 hours later
+    const kept = keepAsIs(inTray, '2026-11-11', 54_000_000);
+
+    // then nothing is returned
+    expect(kept).toBeNull();
+  });
+
+  it('refuses a card that is outside the tray', () => {
+    // given a recent card that is already archived
+    const archived = card({ createdAt: 0, status: 'archived' });
+
+    // when keeping it as is one hour after it was written
+    const kept = keepAsIs(archived, '2026-11-11', 3_600_000);
+
+    // then nothing is returned
+    expect(kept).toBeNull();
+  });
+
+  it('a kept card enters the tray again on the next day', () => {
+    // given a card kept as is on the 11th
+    const kept = keepAsIs(
+      card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active' }),
+      '2026-11-11',
+      3_600_000,
+    );
+
+    // when the app opens on the 12th
+    const cards = open([kept!], '2026-11-12');
+
+    // then it is back in the tray, stamped with the 12th
+    expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-12', expiringFrom: 'active' });
   });
 });

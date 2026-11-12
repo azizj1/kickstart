@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { AppUser } from '../firebase';
 import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
-import { rollover } from '../lib/rollover';
+import { keepAsIs, rollover } from '../lib/rollover';
 import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
@@ -63,6 +63,7 @@ interface State {
   // tray
   trayFinish(id: string, status: 'done' | 'dropped'): void;
   trayKeep(id: string, smallerTitle: string): void;
+  trayKeepAsIs(id: string): void;
   trayHandOff(id: string, target: Exclude<Target, 'none'>, personId?: string): void;
   trayFollowUpToday(id: string): void;
   trayFollowUpLater(id: string, date: Day, scheduled: boolean): void;
@@ -412,12 +413,22 @@ export const useApp = create<State>((set, get) => {
       ]);
     },
 
+    trayKeepAsIs(id) {
+      const c = card(id);
+      const back = c && keepAsIs(c, get().today, Date.now());
+      if (!back) return;
+      putCards([back]);
+      // If today's plan already exists, give the kept card a step so it shows up in the focus view.
+      putPlan((p) => (p.steps.some((s) => s.cardId === back.id) ? p : { ...p, steps: [...p.steps, fallbackStep(back)] }));
+    },
+
     trayHandOff(id, target, personId) {
       const c = card(id);
       if (!c) return;
+      // The copy carries the original createdAt, the time its text was written (see canKeepAsIs).
       putCards([
         { ...c, status: 'archived', endedAs: 'Moved to today as a handoff' },
-        makeCard(get().today, c.title, { parentId: c.id, generation: c.generation, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
+        makeCard(get().today, c.title, { createdAt: c.createdAt, parentId: c.id, generation: c.generation, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
       ]);
     },
 
