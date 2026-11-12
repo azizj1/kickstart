@@ -10,7 +10,7 @@ import { runChatTurn } from '../ai/chat';
 import { consolidateLearnings, LEARNING_CAP } from '../ai/small';
 import {
   emptyDay, emptySettings,
-  type ActionType, type Card, type ChatMessage, type Confidence, type Day, type DayDoc, type Person,
+  type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
   type Plan, type PlanStep, type RitualStep, type Settings, type StepGroup, type Target, type Verdict,
 } from '../types';
 
@@ -85,7 +85,7 @@ interface State {
   timerStop(): void;
 
   // chat
-  sendChat(text: string, shown?: string): Promise<void>;
+  sendChat(text: string, shown?: string, ref?: ChatRef): Promise<void>;
   undoLast(): void;
 
   // settings and memory
@@ -543,11 +543,11 @@ export const useApp = create<State>((set, get) => {
     timerKeepGoing: () => set((s) => (s.timer ? { timer: { ...s.timer, mode: 'up' } } : {})),
     timerStop: () => set({ timer: null }),
 
-    async sendChat(text, shown) {
+    async sendChat(text, shown, ref) {
       const s = get();
       if (s.chatBusy || !text.trim()) return;
       const history = s.day.chat;
-      const userMsg: ChatMessage = { role: 'user', text: shown ?? text };
+      const userMsg: ChatMessage = { role: 'user', text: shown ?? text, ...(ref ? { ref } : {}) };
       const before = snapshot();
       const edits: string[] = [];
       set({ chatBusy: true, streamText: '', error: null });
@@ -557,6 +557,7 @@ export const useApp = create<State>((set, get) => {
           ctx: () => buildCtx(get()),
           history,
           userText: text,
+          ref,
           onText: (t) => set({ streamText: t }),
           exec: (name, input) => execTool(name, input, edits),
         });

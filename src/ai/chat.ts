@@ -1,7 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { claude } from './client';
 import { describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
-import type { ChatMessage } from '../types';
+import { withReference } from '../lib/chatRef';
+import type { ChatMessage, ChatRef } from '../types';
 
 const SYSTEM = `${PRODUCT}
 
@@ -12,6 +13,8 @@ Things you can do: reorder the plan, rewrite any drafted message or prompt, chan
 When a card is added after the plan exists, slot it in where the ordering rule puts it (handoffs first, then one hard start, then momentum, then low importance) without disturbing finished steps.
 
 When you change a card's target, also update its step so the ready action matches the new target.
+
+A user message may open with a card_reference block: the user highlighted that exact text on that card before writing. Treat the message as being about that card and act on it by its card id. When they ask for a change, change only the highlighted part and keep the rest of that field word for word. A reference on an earlier turn shows the text as it was then; the current state below is what counts.
 
 Keep replies short. Plain text, no markdown headings.
 
@@ -83,19 +86,25 @@ export interface ChatTurn {
   ctx: () => Ctx; // read fresh each round, since tools change the board
   history: ChatMessage[];
   userText: string;
+  ref?: ChatRef; // card text the user highlighted for this turn
   onText: (soFar: string) => void;
   /** Applies one tool call to the app. Returns a short result for Claude; throw to report a failure. */
   exec: (name: string, input: Record<string, unknown>) => string;
+}
+
+/** The day's chat as Claude reads it. Every user turn carries its card reference. */
+export function chatMessages(history: ChatMessage[], userText: string, ref?: ChatRef): Anthropic.Messages.MessageParam[] {
+  return [
+    ...history.map((m): Anthropic.Messages.MessageParam => ({ role: m.role, content: withReference(m.text, m.ref) || '(no text)' })),
+    { role: 'user', content: withReference(userText, ref) },
+  ];
 }
 
 /** One user turn: stream Claude's reply, applying tool calls to the board as they come. */
 export async function runChatTurn(turn: ChatTurn): Promise<string> {
   const settings = turn.ctx().settings;
   const client = claude(settings);
-  const messages: Anthropic.Messages.MessageParam[] = [
-    ...turn.history.map((m) => ({ role: m.role, content: m.text || '(no text)' }) as Anthropic.Messages.MessageParam),
-    { role: 'user', content: turn.userText },
-  ];
+  const messages = chatMessages(turn.history, turn.userText, turn.ref);
 
   let text = '';
   for (let round = 0; round < 8; round++) {

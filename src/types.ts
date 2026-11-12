@@ -91,9 +91,20 @@ export interface Plan {
   generatedAt: number;
 }
 
+export type CardField = 'title' | 'action' | 'why';
+
+/** Card text the user highlighted before writing a chat message. */
+export interface ChatRef {
+  cardId: string;
+  title: string; // the card's title when the message was sent
+  field?: CardField; // set when the whole highlight sits in one field
+  quote: string; // the exact highlighted text
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
+  ref?: ChatRef;
   edits?: string[]; // short descriptions of what the agent changed
 }
 
