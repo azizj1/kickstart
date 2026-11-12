@@ -344,13 +344,16 @@ function TaskTray({ card }: { card: Card }) {
   );
 }
 
-/** A card he handed off earlier, or a follow up that has come due. */
+/** A card he handed off earlier, or a follow up that has come due: done, follow up, or turn into a new task. */
 function HandedOffTray({ card }: { card: Card }) {
   const today = useApp((s) => s.today);
   const person = useApp((s) => s.settings.roster.find((p) => p.id === card.personId));
   const finish = useApp((s) => s.trayFinish);
   const followToday = useApp((s) => s.trayFollowUpToday);
   const followLater = useApp((s) => s.trayFollowUpLater);
+  const convert = useApp((s) => s.trayConvert);
+  const [converting, setConverting] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const dateInput = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState(today);
   const [draft, setDraft] = useState('');
@@ -382,6 +385,17 @@ function HandedOffTray({ card }: { card: Card }) {
         {isCheck ? `Did ${who} respond?` : card.kind === 'followup' ? `Follow up with ${who} is due` : `You handed this to ${who}`}
       </p>
       <p className="tcard-title">{subject}</p>
+      {converting && (
+        <div className="tcard-form">
+          <label htmlFor={'nt' + card.id}>What do you need to do with it now?</label>
+          <input id={'nt' + card.id} autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && convert(card.id, newTitle)} />
+          <div className="row">
+            <button className="btn primary" disabled={!newTitle.trim()} onClick={() => convert(card.id, newTitle)}>Add to today</button>
+            <button className="link" onClick={() => setConverting(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!converting && (
       <div className="row">
         <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
         <span className="follow">
@@ -393,8 +407,10 @@ function HandedOffTray({ card }: { card: Card }) {
           </button>
           <input ref={dateInput} type="date" className="date-hidden" min={today} value={date} onChange={(e) => setDate(e.target.value || today)} tabIndex={-1} />
         </span>
+        <button className="btn" onClick={() => setConverting(true)}>Turn into a new task</button>
       </div>
-      {later && (
+      )}
+      {later && !converting && (
         <div className="tcard-form sendlater">
           <p>
             Schedule a send later message to {who} now, for {shortDay(date)} or the day before. Then you don't have to remember.

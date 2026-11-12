@@ -71,6 +71,7 @@ interface State {
   trayHandOff(id: string, target: Exclude<Target, 'none'>, personId?: string): void;
   trayFollowUpToday(id: string): void;
   trayFollowUpLater(id: string, date: Day, scheduled: boolean): void;
+  trayConvert(id: string, title: string): void;
 
   // plan and focus
   buildPlan(): Promise<void>;
@@ -494,6 +495,17 @@ export const useApp = create<State>((set, get) => {
         expiringSince: undefined,
         expiringFrom: undefined,
       }]);
+    },
+
+    trayConvert(id, title) {
+      const c = card(id);
+      if (!c || !title.trim()) return;
+      // The handoff came back as new work. The old card is archived as history; the new task starts fresh on
+      // today's board and descends from it. Generation counts keep rewrites, so it carries over unchanged.
+      putCards([
+        { ...c, status: 'archived', endedAs: 'Turned into a new task' },
+        makeCard(get().today, title, { parentId: c.id, generation: c.generation }),
+      ]);
     },
 
     async buildPlan() {
