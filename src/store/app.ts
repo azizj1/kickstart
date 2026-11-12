@@ -3,6 +3,7 @@ import type { AppUser } from '../firebase';
 import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
 import { rollover } from '../lib/rollover';
+import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
 import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
@@ -39,6 +40,7 @@ interface State {
   settings: Settings;
   cards: Card[];
   day: DayDoc;
+  ritualClock: RitualClock; // live ritual time, kept in memory between saves to `day.ritualActiveMs`
   screen: Screen;
   flash: Record<string, number>;
   undo: Snapshot | null;
@@ -55,6 +57,8 @@ interface State {
   // ritual
   setRitualStep(s: RitualStep): void;
   startRitualClock(): void;
+  tickRitualClock(): void;
+  pauseRitualClock(): void;
   addCards(titles: string[]): void;
   patchCard(id: string, patch: Partial<Card>): void;
   removeCard(id: string): void;
@@ -156,10 +160,21 @@ export const useApp = create<State>((set, get) => {
     startClock();
   };
 
-  /** The ritual clock starts on the first thing he does in the morning and stops when the plan is built. */
+  /**
+   * The ritual clock starts on the first thing he does in the morning and stops when the plan is built.
+   * It counts only time the page is open and visible.
+   */
   const startClock = () => {
     const d = get().day;
-    if (!d.plan && !d.ritualStartedAt) putDay({ ritualStartedAt: Date.now() });
+    if (d.plan || d.ritualStartedAt) return;
+    const now = Date.now();
+    set({ ritualClock: { activeMs: 0, lastTickAt: now } });
+    putDay({ ritualStartedAt: now, ritualActiveMs: 0 });
+  };
+
+  const clockRunning = () => {
+    const d = get().day;
+    return !!d.ritualStartedAt && !d.ritualEndedAt;
   };
 
   const putDay = (patch: Partial<DayDoc>) => {
@@ -335,6 +350,7 @@ export const useApp = create<State>((set, get) => {
     settings: emptySettings(),
     cards: [],
     day: emptyDay(todayNow()),
+    ritualClock: pausedClock(),
     screen: 'auto',
     flash: {},
     undo: null,
@@ -359,7 +375,10 @@ export const useApp = create<State>((set, get) => {
         if (!data.day.plan && hasTray && boardCards({ cards, today }).length === 0) ritualStep = 'tray';
         if (ritualStep === 'tray' && !hasTray) ritualStep = 'dump';
 
-        set({ phase: 'ready', settings: data.settings, cards, day: { ...data.day, ritualStep }, undo: null, timer: null });
+        set({
+          phase: 'ready', settings: data.settings, cards, day: { ...data.day, ritualStep },
+          ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null,
+        });
       } catch (e) {
         set({ phase: 'failed', loadError: e instanceof Error ? e.message : 'Could not load your data.' });
       }
@@ -370,6 +389,20 @@ export const useApp = create<State>((set, get) => {
 
     setRitualStep: (ritualStep) => putDay({ ritualStep }),
     startRitualClock: () => startClock(),
+
+    tickRitualClock() {
+      if (!clockRunning()) return;
+      const ritualClock = tick(get().ritualClock, Date.now());
+      set({ ritualClock });
+      if (ritualClock.activeMs - (get().day.ritualActiveMs ?? 0) >= RITUAL_FLUSH_MS) putDay({ ritualActiveMs: ritualClock.activeMs });
+    },
+
+    pauseRitualClock() {
+      if (!clockRunning()) return;
+      const ritualClock = pause(get().ritualClock, Date.now());
+      set({ ritualClock });
+      if (ritualClock.activeMs !== get().day.ritualActiveMs) putDay({ ritualActiveMs: ritualClock.activeMs });
+    },
 
     addCards(titles) {
       const today = get().today;
@@ -460,7 +493,11 @@ export const useApp = create<State>((set, get) => {
         const result = await generatePlan(buildCtx(s));
         addPeople(result.newPeople);
         addLearnings(result.learnings);
-        putDay({ plan: result.plan, chat: [], ritualEndedAt: get().day.ritualEndedAt ?? Date.now() });
+        const now = Date.now();
+        const ritualClock = pause(get().ritualClock, now);
+        const ended = clockRunning() ? { ritualEndedAt: now, ritualActiveMs: ritualClock.activeMs } : {};
+        set({ ritualClock });
+        putDay({ plan: result.plan, chat: [], ...ended });
         set({ screen: 'auto', undo: null });
       } catch (e) {
         set({ error: explain(e) });

@@ -32,7 +32,9 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    Anything but Can't delegate opens a one line "How?" field and a confidence choice: low, medium, high. Can't delegate skips both.
 5. **Press the plan button.** Claude builds the plan.
 
-A **ritual clock** is shown at the top of the ritual. It starts on the first keystroke or card move of the morning, counts up against the 5:00 budget (it turns red past it), and stops when the first plan is built. The final time is shown beside the plan.
+A **ritual clock** is shown at the top of the ritual. It starts on the first keystroke or card move of the morning, counts up against the 5m budget (it turns red past it), and stops when the first plan is built. The final time is shown beside the plan.
+
+The clock counts only time the page is open and visible. It pauses when the page is hidden or closed and resumes from the saved total when the page is visible again, including after a refresh. A tick that arrives more than 5 seconds after the previous one (laptop sleep) counts nothing. The running total is saved when the page hides, when the plan is built, and after every 20 seconds of counted time. Durations read as "45s" under a minute and "5m 30s" from a minute up.
 
 There was originally a second matrix (importance by ease of delegation). It was dropped: importance would be placed twice, and a position on a "delegability" axis does not say WHO the task goes to, which is the fact the plan needs.
 
@@ -188,7 +190,8 @@ users/{uid}/days/{YYYY-MM-DD}    one document per day
   plan: { summary, steps[], challenges[], generatedAt }
   chat: [{ role, text }]
   firstStartAt
-  ritualStartedAt, ritualEndedAt
+  ritualStartedAt, ritualEndedAt   wall clock stamps for the first action and the first plan
+  ritualActiveMs      ritual time with the page open and visible; the clock reads this, and treats a missing value as zero
 ```
 
 ### 6.2 Code map
@@ -196,6 +199,7 @@ users/{uid}/days/{YYYY-MM-DD}    one document per day
 ```
 src/types.ts              data model types
 src/lib/rollover.ts       the Expiring tray rules (pure function, unit tested)
+src/lib/ritualClock.ts    ritual clock arithmetic and duration format (pure functions, unit tested)
 src/lib/dates.ts          local calendar day helpers
 src/store/storage.ts      storage interface, Firestore and local storage backends
 src/store/app.ts          app state and all actions (zustand)

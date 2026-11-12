@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { addDays, shortDay } from '../lib/dates';
-import { fmt, useNow } from './Timer';
+import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -89,15 +89,43 @@ export function Ritual() {
 function RitualClock() {
   const started = useApp((s) => s.day.ritualStartedAt);
   const ended = useApp((s) => s.day.ritualEndedAt);
-  const now = useNow(!!started && !ended);
-  if (!started) return <p className="rclock idle">The clock starts when you do. Aim for under 5:00.</p>;
-  const secs = ((ended ?? now) - started) / 1000;
+  const saved = useApp((s) => s.day.ritualActiveMs);
+  const live = useApp((s) => s.ritualClock.activeMs);
+  if (!started) return <p className="rclock idle">The clock starts when you do. Aim for under 5m.</p>;
+  if (ended && saved === undefined) return null;
+  const ms = ended ? saved! : live;
+  const over = ms > RITUAL_BUDGET_MS;
   return (
-    <p className={'rclock' + (secs > 300 ? ' over' : '') + (ended ? ' stopped' : '')} aria-live="off">
-      <span className="rclock-time">{fmt(secs)}</span>
-      {ended ? 'ritual time this morning' : secs > 300 ? 'over the 5:00 budget' : 'of 5:00'}
+    <p className={'rclock' + (over ? ' over' : '') + (ended ? ' stopped' : '')} aria-live="off">
+      <span className="rclock-time">{formatDuration(ms)}</span>
+      {ended ? 'ritual time this morning' : over ? 'over the 5m budget' : 'of 5m'}
     </p>
   );
+}
+
+/** Runs the ritual clock while the page is visible and pauses it when the page is hidden. Mounted once. */
+export function RitualClockDriver() {
+  const running = useApp((s) => !!s.day.ritualStartedAt && !s.day.ritualEndedAt);
+
+  useEffect(() => {
+    if (!running) return;
+    const tick = () => {
+      if (!document.hidden) useApp.getState().tickRitualClock();
+    };
+    const pause = () => useApp.getState().pauseRitualClock();
+    const onVisibility = () => (document.hidden ? pause() : tick());
+    const id = setInterval(tick, RITUAL_TICK_MS);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', pause);
+    tick();
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', pause);
+    };
+  }, [running]);
+
+  return null;
 }
 
 /* ---------- Step: write them down ---------- */

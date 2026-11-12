@@ -4,7 +4,7 @@ import { signInWithGoogle, signOutUser, watchUser, type AppUser } from './fireba
 import { cloudBackend, localBackend } from './store/storage';
 import { useApp } from './store/app';
 import { prettyDay, today } from './lib/dates';
-import { Ritual } from './components/Ritual';
+import { Ritual, RitualClockDriver } from './components/Ritual';
 import { Focus } from './components/Focus';
 import { SettingsPage } from './components/Settings';
 import { ArchivePage } from './components/Archive';
@@ -147,6 +147,7 @@ function Shell() {
         {showing === 'settings' ? <SettingsPage /> : showing === 'archive' ? <ArchivePage /> : showing === 'ritual' ? <Ritual /> : <Focus />}
       </main>
       <TimerDriver />
+      <RitualClockDriver />
     </div>
   );
 }

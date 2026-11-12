@@ -3,6 +3,7 @@ import { boardCards, currentStep, stepOpen, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { CopyButton } from './common';
 import { fmt, timerValue, useNow } from './Timer';
+import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import type { Card, PlanStep, StepGroup } from '../types';
 
 const GROUP: Record<StepGroup, string> = {
@@ -284,11 +285,10 @@ function PlanList() {
 }
 
 function RitualTime() {
-  const started = useApp((s) => s.day.ritualStartedAt);
   const ended = useApp((s) => s.day.ritualEndedAt);
-  if (!started || !ended) return null;
-  const secs = (ended - started) / 1000;
-  return <p className="hint">This morning's ritual took {fmt(secs)}{secs > 300 ? ', over the 5:00 budget.' : '.'}</p>;
+  const ms = useApp((s) => s.day.ritualActiveMs);
+  if (!ended || ms === undefined) return null;
+  return <p className="hint">This morning's ritual took {formatDuration(ms)}{ms > RITUAL_BUDGET_MS ? ', over the 5m budget.' : '.'}</p>;
 }
 
 function BoardTab() {

@@ -107,6 +107,7 @@ export interface DayDoc {
   firstStartAt?: number;
   ritualStartedAt?: number; // first keystroke or card move of the morning
   ritualEndedAt?: number; // when the first plan was built
+  ritualActiveMs?: number; // ritual time with the page open and visible, saved every so often while the clock runs
 }
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
