@@ -10,4 +10,5 @@ export const firebaseConfig = {
   appId: '1:224156736221:web:c941539b81d5f559f71934',
 };
 
-export const firebaseConfigured = firebaseConfig.apiKey !== '';
+// Set VITE_LOCAL_MODE=1 to run against browser local storage with no sign in, for trying changes out.
+export const firebaseConfigured = firebaseConfig.apiKey !== '' && !import.meta.env.VITE_LOCAL_MODE;
