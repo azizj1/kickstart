@@ -113,6 +113,7 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
   * If a future date: the app shows a hint to schedule a send later message to that person right now, for that date or the day before, with a drafted check in message ready to copy. Then:
     * "Scheduled it": the card sleeps and reappears in the tray **the day after the scheduled send date**, asking "Did they respond?" with two exits: done, or nudge again (new draft, new date).
     * "Just remind me": the card sleeps and appears in the tray on the chosen date as a follow up.
+* "Turn into a new task": for when the handoff came back with new work for him. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is archived as "Turned into a new task" with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged. Due follow ups and "Did they respond?" cards offer the same exit.
 * Ignore it: it archives like the rest.
 
 Sleeping cards are the only future dated items in the app, and they exist only for follow ups.
