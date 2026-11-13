@@ -35,6 +35,7 @@ const cardProps = {
   target: { type: 'string' as const, enum: ['person', 'workAi', 'personalAi', 'none'] },
   person_name: { ...str, description: 'Roster name when target is person' },
   how: str,
+  context: { ...str, description: 'Background the user gave about this task, kept out of the title' },
   confidence: { type: 'string' as const, enum: ['low', 'medium', 'high'] },
   aversion: num01,
   importance: num01,

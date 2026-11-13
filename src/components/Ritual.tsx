@@ -6,6 +6,7 @@ import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
 import { canKeepAsIs } from '../lib/rollover';
+import { splitContext } from '../lib/cardContext';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -161,7 +162,7 @@ function DumpStep({ board }: { board: Card[] }) {
   return (
     <div className="dump">
       <h1>What do you NOT want to do today?</h1>
-      <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each.</p>
+      <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each. End a line with (some background) to tell Claude more without it landing in the title.</p>
       <input
         ref={input}
         autoFocus
@@ -186,9 +187,15 @@ function DumpStep({ board }: { board: Card[] }) {
           <li key={c.id}>
             <input
               defaultValue={c.title}
-              onBlur={(e) => e.target.value.trim() && e.target.value !== c.title && patchCard(c.id, { title: e.target.value.trim() })}
+              onBlur={(e) => {
+                const { title, context } = splitContext(e.target.value);
+                if (!title || (title === c.title && !context)) return;
+                patchCard(c.id, context ? { title, context } : { title });
+                e.target.value = title;
+              }}
               aria-label="Task title"
             />
+            {c.context && <span className="dump-context">{c.context}</span>}
             {c.generation > 0 && <span className="tag">smaller rewrite</span>}
             {c.kind !== 'task' && <span className="tag">follow up</span>}
             <button className="x" onClick={() => removeCard(c.id)} aria-label={`Remove ${c.title}`}>Remove</button>
@@ -251,6 +258,14 @@ function DelegateRow({ card, onHover }: { card: Card; onHover: (id: string | nul
         ))}
       </div>
       {card.target === 'person' && <PersonPicker value={card.personId} onPick={(id) => setDelegation(card.id, 'person', id)} />}
+      <input
+        key={card.context ?? ''}
+        className="drow-context"
+        placeholder="Context for Claude (optional)"
+        aria-label={`Context for Claude about ${card.title}`}
+        defaultValue={card.context ?? ''}
+        onBlur={(e) => e.target.value.trim() !== (card.context ?? '') && patchCard(card.id, { context: e.target.value.trim() || undefined })}
+      />
       {delegatable && (
         <div className="drow-more">
           <input

@@ -35,6 +35,7 @@ export interface Card {
   target: Target | null; // null means the delegation question is unanswered
   personId?: string;
   how?: string;
+  context?: string; // background for Claude, kept out of the title
   confidence?: Confidence;
   expiringSince?: Day;
   expiringFrom?: CardStatus; // what it was before it entered the tray

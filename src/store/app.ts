@@ -9,6 +9,7 @@ import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
+import { splitContext } from '../lib/cardContext';
 import { consolidateLearnings, LEARNING_CAP } from '../ai/small';
 import {
   emptyDay, emptySettings,
@@ -308,6 +309,7 @@ export const useApp = create<State>((set, get) => {
         p.personId = p.target === 'person' ? personIdFor(str('person_name')) : undefined;
       } else if (str('person_name')) p.personId = personIdFor(str('person_name'));
       if (str('how') !== undefined) p.how = str('how');
+      if (str('context') !== undefined) p.context = str('context');
       if (str('confidence')) p.confidence = str('confidence') as Confidence;
       if (num('aversion') !== undefined) p.x = num('aversion')!;
       if (num('importance') !== undefined) p.y = num('importance')!;
@@ -451,7 +453,10 @@ export const useApp = create<State>((set, get) => {
     addCards(titles) {
       const today = get().today;
       const base = Date.now();
-      putCards(titles.filter((t) => t.trim()).map((t, i) => ({ ...makeCard(today, t), createdAt: base + i })));
+      putCards(titles.filter((t) => t.trim()).map((t, i) => {
+        const { title, context } = splitContext(t);
+        return { ...makeCard(today, title, context ? { context } : {}), createdAt: base + i };
+      }));
     },
 
     patchCard(id, patch) {
@@ -485,7 +490,7 @@ export const useApp = create<State>((set, get) => {
       // The old card is archived; the smaller rewrite starts fresh on today's board but remembers its lineage.
       putCards([
         { ...c, status: 'archived', endedAs: 'Rewritten smaller' },
-        makeCard(get().today, smallerTitle, { parentId: c.id, generation: c.generation + 1 }),
+        makeCard(get().today, smallerTitle, { parentId: c.id, generation: c.generation + 1, context: c.context }),
       ]);
     },
 
@@ -504,7 +509,7 @@ export const useApp = create<State>((set, get) => {
       // The copy carries the original createdAt, the time its text was written (see canKeepAsIs).
       putCards([
         { ...c, status: 'archived', endedAs: 'Moved to today as a handoff' },
-        makeCard(get().today, c.title, { createdAt: c.createdAt, parentId: c.id, generation: c.generation, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
+        makeCard(get().today, c.title, { createdAt: c.createdAt, parentId: c.id, generation: c.generation, context: c.context, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
       ]);
     },
 
@@ -546,7 +551,7 @@ export const useApp = create<State>((set, get) => {
       // descends from it. Generation counts keep rewrites, so it carries over unchanged.
       putCards([
         { ...c, status: 'done', completedAt: Date.now(), endedAs: 'Done, turned into a new task' },
-        makeCard(get().today, title, { parentId: c.id, generation: c.generation }),
+        makeCard(get().today, title, { parentId: c.id, generation: c.generation, context: c.context }),
       ]);
     },
 
@@ -631,9 +636,10 @@ export const useApp = create<State>((set, get) => {
     dismissChallenge: (cardId) =>
       putPlan((p) => ({ ...p, challenges: p.challenges.map((x) => (x.cardId === cardId ? { ...x, dismissed: true } : x)) })),
 
-    async addCardToPlan(title) {
-      if (!title.trim()) return;
-      const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none' });
+    async addCardToPlan(line) {
+      const { title, context } = splitContext(line);
+      if (!title) return;
+      const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none', ...(context ? { context } : {}) });
       putCards([c], true);
       putPlan((p) => ({ ...p, steps: [...p.steps, fallbackStep(c)] }));
       await get().sendChat(

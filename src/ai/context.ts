@@ -24,6 +24,7 @@ export function describeCard(c: Card, settings: Settings, lineage: Card[] = []):
   else if (c.target === 'none') parts.push("can't delegate");
   else parts.push('delegation not answered');
   if (c.how) parts.push(`how: ${c.how}`);
+  if (c.context) parts.push(`context from the user: ${c.context}`);
   if (c.confidence) parts.push(`confidence it lands: ${c.confidence}`);
   parts.push(`status: ${c.status}`);
   if (c.kind !== 'task') parts.push(c.kind === 'followup' ? 'this is a follow up on an earlier handoff' : 'checking whether they responded');
@@ -82,4 +83,4 @@ You never send anything. The user copies and pastes.
 
 Writing rules for every draft: plain natural language, the user's tone from "About the user", no em dashes, no filler.`;
 
-export const MEMORY_RULES = `Memory: when the cards or conversation reveal something durable that would improve future drafts, record it as a learning. Good learnings: who a person is and how the user talks to them, what each AI is good at, recurring kinds of task and how the user handles them, corrections to tone or format. Never record today's tasks themselves, they are meant to expire. Do not repeat what is already in the learnings or in the user's own notes. Most days there is nothing new to learn; an empty list is normal.`;
+export const MEMORY_RULES = `Memory: when the cards or conversation reveal something durable that would improve future drafts, record it as a learning. Good learnings: who a person is and how the user talks to them, what each AI is good at, recurring kinds of task and how the user handles them, corrections to tone or format. When the user's context on a card defines something lasting (an acronym, a process, a team, a tool, a person), save that definition; this is the main way the user teaches you. Never record today's tasks themselves, they are meant to expire. Do not repeat what is already in the learnings or in the user's own notes. Most days there is nothing new to learn; an empty list is normal.`;

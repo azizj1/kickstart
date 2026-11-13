@@ -19,7 +19,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
 ### 2.1 Morning ritual (five steps, in this order)
 
 1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4). Skipped when the tray is empty.
-2. **Dump.** Type new task titles fast, one per line, no details yet. Text still in the box when he leaves the step counts as a task, so a title typed without pressing Enter is not lost.
+2. **Dump.** Type new task titles fast, one per line, no details yet. Text still in the box when he leaves the step counts as a task, so a title typed without pressing Enter is not lost. A parenthetical that ends a line is background for Claude: the app moves it into the card's context and keeps the title short. "Check if everyone filed their GRAD (GRAD is our calibration process)" becomes the title "Check if everyone filed their GRAD" with that context. Parentheses elsewhere in the line stay in the title.
 3. **Matrix.** Drag every card onto ONE 2x2 matrix.
    * X axis: aversion, how much he does not want to do it (left is low, right is high).
    * Y axis: importance (bottom is low, top is high).
@@ -30,6 +30,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    * Personal AI
    * Can't delegate
    Anything but Can't delegate opens a one line "How?" field and a confidence choice: low, medium, high. Can't delegate skips both.
+   Every card also has an optional "Context for Claude" line, filled from the dump parenthetical and editable here.
 5. **Press the plan button.** Claude builds the plan.
 
 A **ritual clock** is shown at the top of the ritual. It starts on the first keystroke or card move of the morning, counts up against the 5m budget (it turns red past it), and stops when the first plan is built. The final time is shown beside the plan.
@@ -148,6 +149,7 @@ One visible settings page with two parts, both included in every Claude call:
 * Dated entries, readable, editable, and deletable by Nanya.
 * Claude writes here during the plan call (same request, no extra call) and during chat.
 * Claude may also add a new person to the roster when a name appears on a card.
+* A card's context is the main way Nanya teaches Claude. When it defines something lasting (an acronym, a process, a team, a tool), Claude saves the definition as a learning.
 * A size cap forces consolidation of old entries instead of unbounded growth.
 
 What gets remembered: who people are and how he talks to them, what each AI is good at, recurring task types and how he handles them, corrections to tone or format.
@@ -275,3 +277,4 @@ Details are in README.md.
 | 18 | Keep as is | A tray card written less than 15 hours ago can go back on today's board unchanged. |
 | 19 | Pointing the chat at a card | Highlighting text on a card opens a small box that sends a chat message with the card and the highlighted text attached. |
 | 20 | Timer start | Going to an open step starts the 5 minutes on its own after a 10 second count; clicking during the count holds it off. |
+| 21 | Context for Claude | Each card has an optional context field, typed as a trailing parenthetical at dump or edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
