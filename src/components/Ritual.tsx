@@ -5,7 +5,7 @@ import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
-import { canKeepAsIs } from '../lib/rollover';
+import { canKeepAsIs, isScheduledStep } from '../lib/rollover';
 import { splitContext } from '../lib/cardContext';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
@@ -298,7 +298,7 @@ function TrayStep({ tray }: { tray: Card[] }) {
       </p>
       {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
       {tray.map((c) =>
-        c.expiringFrom === 'fired' || c.expiringFrom === 'sleeping' ? <HandedOffTray key={c.id} card={c} /> : <TaskTray key={c.id} card={c} />,
+        c.expiringFrom === 'fired' || (c.expiringFrom === 'sleeping' && !isScheduledStep(c)) ? <HandedOffTray key={c.id} card={c} /> : <TaskTray key={c.id} card={c} />,
       )}
     </div>
   );
@@ -348,6 +348,7 @@ function TaskTray({ card }: { card: Card }) {
 
   return (
     <div className="tcard">
+      {isScheduledStep(card) && <p className="tcard-kicker">A next step you saved for today</p>}
       <p className="tcard-title">{card.title}</p>
       {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
       <CardHistory card={card} />
@@ -356,7 +357,7 @@ function TaskTray({ card }: { card: Card }) {
           <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
           <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
           <button className="btn" onClick={() => setMode('keep')}>Keep, but smaller</button>
-          {canKeepAsIs(card, Date.now()) && <button className="btn" onClick={() => keepAsIs(card.id)}>Keep as is</button>}
+          {canKeepAsIs(card, Date.now()) && <button className="btn" onClick={() => keepAsIs(card.id)}>{isScheduledStep(card) ? 'Add to today' : 'Keep as is'}</button>}
           <button className="btn" onClick={() => setMode('handoff')}>Hand it off</button>
           <button className="btn" onClick={() => setMode('convert')}>Turn into a new task</button>
         </div>

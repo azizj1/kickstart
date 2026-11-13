@@ -266,6 +266,19 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .stage-foot { margin-top: auto; padding-top: 24px; display: flex; gap: 22px; flex-wrap: wrap; }
 .stage.clear { justify-content: center; }
 
+/* Done, next step */
+.next-done { color: rgba(255, 255, 255, 0.72); font-weight: 600; }
+.next-step .stage-title { font-size: clamp(1.6rem, 3vw, 2.4rem); max-width: none; }
+.next-step > input { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.22); color: #fff; font-size: 1.3rem; padding: 14px 16px; max-width: 70ch; }
+.next-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 6px; }
+.seg.onink .seg-label { color: rgba(255, 255, 255, 0.72); }
+.seg.onink button { background: transparent; border-color: rgba(255, 255, 255, 0.35); color: #fff; }
+.seg.onink button:hover { border-color: #fff; }
+.seg.onink button.on { background: #fff; border-color: #fff; color: var(--ink); }
+.next-to { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; color: rgba(255, 255, 255, 0.72); }
+.next-to select { width: auto; padding: 4px 10px; color: var(--ink); background: #fff; }
+.stage .inline-error { color: #ffb4ab; }
+
 .timer { display: flex; flex-direction: column; gap: 12px; }
 .clock { font: 800 clamp(4.5rem, 12vw, 9rem)/0.95 var(--display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .timer.rang .clock { color: var(--heat); }

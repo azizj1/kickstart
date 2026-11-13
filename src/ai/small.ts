@@ -30,6 +30,28 @@ export async function draftCheckIn(ctx: Ctx, card: Card, sendDay: Day): Promise<
   return r.text.trim();
 }
 
+/** "Suggest one": the next small step after a card he just finished, toward the same bigger task. */
+export async function suggestNext(ctx: Ctx, card: Card): Promise<string> {
+  const r = await structured<{ text: string }>(ctx.settings, {
+    system: `${PRODUCT}\n\nThe user just finished one small step of a bigger task and wants to keep going. Write the next small step toward the same goal. One short line, starting with a verb, small enough to start in 5 minutes, concrete enough that "done" is obvious. Do not explain.`,
+    user: `${describeContext(ctx)}\n\nThe step just finished: "${card.title}" (card ${card.id}). Its earlier text on the board above shows the steps before it.`,
+    tool: textTool('next_step', 'The next step title.'),
+    maxTokens: 300,
+  });
+  return r.text.trim();
+}
+
+/** The ready action for a card he is handing off outside the plan call: a message to the person, or a prompt for the AI. */
+export async function draftHandoff(ctx: Ctx, card: Card): Promise<string> {
+  const r = await structured<{ text: string }>(ctx.settings, {
+    system: `${PRODUCT}\n\nThe user is handing off one card. Write its ready action for the card's target, following the rules above: a message for a person, a complete prompt for an AI. Output the text only.`,
+    user: `${describeContext(ctx)}\n\nThe card to hand off: ${card.id} "${card.title}".`,
+    tool: textTool('ready_action', 'The message or prompt text only.'),
+    maxTokens: 1500,
+  });
+  return r.text.trim();
+}
+
 export const LEARNING_CAP = 30;
 
 /** When memory grows past the cap, merge it down instead of letting it grow forever. */

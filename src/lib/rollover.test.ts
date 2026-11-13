@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canKeepAsIs, keepAsIs, rollover } from './rollover';
+import { canKeepAsIs, isScheduledStep, keepAsIs, rollover } from './rollover';
 import type { Card } from '../types';
 
 const card = (over: Partial<Card>): Card => ({
@@ -162,5 +162,44 @@ describe('keepAsIs', () => {
 
     // then it is back in the tray, stamped with the 12th
     expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-12', expiringFrom: 'active' });
+  });
+});
+
+describe('a next step saved for a later day', () => {
+  it('enters the tray on its wake day as a scheduled step', () => {
+    // given a task sleeping until the 14th
+    const saved = card({ status: 'sleeping', wakeDay: '2026-11-14', boardDay: '2026-11-12' });
+
+    // when the app opens on the 13th and then on the 14th
+    const on13 = open([saved], '2026-11-13');
+    const on14 = open(on13, '2026-11-14');
+
+    // then it sleeps through the 13th and is in the tray on the 14th
+    expect(on13[0].status).toBe('sleeping');
+    expect(on14[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping' });
+    expect(isScheduledStep(on14[0])).toBe(true);
+  });
+
+  it('can be kept as is however long ago it was written', () => {
+    // given a woken next step written two days before
+    const woken = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping', wakeDay: '2026-11-14' });
+
+    // when keeping it as is 48 hours later
+    const kept = keepAsIs(woken, '2026-11-14', 48 * 3_600_000);
+
+    // then it is active on the 14th with the sleep fields cleared
+    expect(kept).toMatchObject({ status: 'active', boardDay: '2026-11-14' });
+    expect(kept?.wakeDay).toBeUndefined();
+  });
+
+  it('leaves a woken follow up under the 15 hour rule', () => {
+    // given a follow up that woke from sleep, written two days before
+    const followUp = card({ kind: 'followup', createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping' });
+
+    // when asking whether it can be kept as is 48 hours later
+    const can = canKeepAsIs(followUp, 48 * 3_600_000);
+
+    // then it cannot
+    expect(can).toBe(false);
   });
 });

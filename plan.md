@@ -73,11 +73,18 @@ Additional plan behavior:
   * **It starts on its own.** Going to an open step (the next one coming up, or one picked from the plan list) counts down 10 seconds on the timer button ("5 minutes start in 8"), then starts the 5 minutes. Clicking the button during the count holds it off; the button then reads "Start 5 minutes" and starts at once. Going to another step during the count moves it there. A running 5 minutes is never interrupted by going to another step, and a finished or handed off step gets no count. The card counts as started only when the 5 minutes begin.
   * "Keep going": switches to counting up, no pressure.
   * "Stop here": the card is marked started, and Claude offers to shrink what remains (on tasks only he can do; on a handoff it just stops the clock).
+* **Done, next step.** A card is often one small step toward a bigger task that lives in his head. Beside every done control (Done, It's done, Already done, Mark done, It came back, done) sits "Done, next step". It marks the card done and puts a form on the stage: the finished title above an EMPTY field for the next step. "Suggest one" asks Claude for it.
+  * The new card descends from the finished one (`parentId`) and keeps its matrix position, context, and rewrite count. The finished card is recorded as "Done, continued with a next step" and shows in the new card's history. The bigger task itself is never stored.
+  * It is his own task by default: a timer step on the title, with no Claude call. "Hand this off" (a person, Work AI, Personal AI) asks Claude for the message or prompt; if that fails, the timer step stays.
+  * **When.** Now: the card takes the place after the finished one and shows on the stage, with the usual 10 second count. Later today: it goes to the end of the plan and the stage moves on. Tomorrow or a picked date: it sleeps until that day and comes back in the tray (section 4.1).
+  * Any running clock on the finished card stops.
+  * A handed off card is continued from the plan list: open the step, press "Done, next step". A done card opened from the plan list offers "Next step".
+  * "Nothing more, it is finished" closes the form and leaves the card done.
 * **Cards added after the plan exists** are slotted into the current plan by Claude without regenerating it or touching finished steps.
 
 ### 2.4 Chat agent
 
-* The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, and write to memory.
+* The agent is an **editor**, not an advisor. It has tools that act on the app: reorder the plan, rewrite a draft message or prompt, change a card's delegation target, shrink or split a card, add a card, mark things done or dropped, finish a card and add its next step ("done, next is X"), and write to memory.
 * Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
 * **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
 * **Pointing at a card.** Highlighting text on a card (its title, the reason, or the action text in the focus view; any step can be opened there from the plan list) brings up a small box beside the selection with a one line input. The box appears without taking focus, so the highlighted text can still be copied. Sending opens the chat tab and attaches a reference to the message: the card, the field, and the exact highlighted text. The transcript shows the quote above the message. Claude gets the reference with that turn and with every replay of it, and edits only the highlighted part when asked for a change.
@@ -112,7 +119,7 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 * Hand off: pick a delegation target; no rewrite needed.
 * Ignore it: it archives on the next open.
 
-**Any card in the tray** (handed off or not, including due follow ups and "Did they respond?" cards) can be turned into a new task, for when the old one is finished and has left new work behind. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is marked done, recorded as "Done, turned into a new task", with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged.
+**Any card in the tray** (handed off or not, including due follow ups and "Did they respond?" cards) can be turned into a new task, for when the old one is finished and has left new work behind. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is marked done, recorded as "Done, turned into a new task", with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged. "Done, next step" in the focus view (section 2.3) is the same move on the same day, and carries the rewrite count the same way.
 
 **Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. It is given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
 
@@ -133,7 +140,9 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
     * "Just remind me": the card sleeps and appears in the tray on the chosen date as a follow up.
 * Ignore it: it archives like the rest.
 
-Sleeping cards are the only future dated items in the app, and they exist only for follow ups.
+**A next step saved for a later day** (section 2.3) wakes into the tray on that day. It is a task with "Add to today" at any age: the same card goes on today's board unchanged. Done, drop, keep smaller, hand off, and turn into a new task are there too. Ignored, it archives like the rest.
+
+Sleeping cards are the only future dated items in the app. They hold follow ups and next steps saved for a later day.
 
 ## 5. Memory and settings
 
@@ -198,7 +207,7 @@ users/{uid}/cards/{cardId}       one document per card
   personId, how, confidence (low | medium | high)
   expiringSince       day it entered the tray
   expiringFrom        the status it had before entering the tray (active or fired etc.)
-  wakeDay             for sleeping cards
+  wakeDay             for sleeping cards (follow ups, and tasks saved as a next step for a later day)
   parentId, generation   lineage for rewritten cards
   revisions: [{ title, note, at, reason }]   text replaced by an edit in place, oldest first;
                       at is when it was replaced, reason is edit | chat | followUp
@@ -229,7 +238,7 @@ src/ai/client.ts          Claude client (browser, user's key)
 src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
-src/ai/small.ts           shrink a card, draft a check in message, consolidate memory
+src/ai/small.ts           shrink a card, suggest a next step, draft a handoff or a check in message, consolidate memory
 src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Archive
 firestore.rules           security rules
 .github/workflows/deploy.yml   build and deploy to GitHub Pages
@@ -278,3 +287,4 @@ Details are in README.md.
 | 19 | Pointing the chat at a card | Highlighting text on a card opens a small box that sends a chat message with the card and the highlighted text attached. |
 | 20 | Timer start | Going to an open step starts the 5 minutes on its own after a 10 second count; clicking during the count holds it off. |
 | 21 | Context for Claude | Each card has an optional context field, typed as a trailing parenthetical at dump or edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
+| 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. |

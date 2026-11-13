@@ -10,7 +10,7 @@ import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
 import { splitContext } from '../lib/cardContext';
-import { consolidateLearnings, LEARNING_CAP } from '../ai/small';
+import { consolidateLearnings, draftHandoff, LEARNING_CAP } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -40,6 +40,15 @@ interface Snapshot {
   learnings: Settings['learnings'];
 }
 
+/** Who a next step goes to when it is handed off. */
+export interface HandOff {
+  target: Exclude<Target, 'none'>;
+  personId?: string;
+}
+
+/** When a next step shows up: on the stage now, at the end of today's plan, or in the tray on a later day. */
+export type When = 'now' | 'later' | Day;
+
 export type Screen = 'auto' | 'ritual' | 'settings' | 'archive';
 
 interface State {
@@ -62,6 +71,8 @@ interface State {
   error: string | null;
   timer: TimerState | null;
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
+  continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
+  drafting: string | null; // a card whose handoff draft Claude is writing
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
   setScreen(s: Screen): void;
@@ -97,6 +108,11 @@ interface State {
   acceptChallenge(cardId: string): void;
   dismissChallenge(cardId: string): void;
   addCardToPlan(title: string): Promise<void>;
+
+  // done, next step
+  startContinue(cardId: string): void;
+  cancelContinue(): void;
+  continueCard(cardId: string, line: string, handOff?: HandOff, when?: When): Promise<void>;
 
   // timer
   stepShown(cardId: string): void;
@@ -277,6 +293,52 @@ export const useApp = create<State>((set, get) => {
     return hit?.id ?? addPeople([{ name }])[0]?.id;
   };
 
+  /**
+   * "Done, next step": `old` is finished and a new card that descends from it carries the next small
+   * step toward the same bigger task. The new card keeps the matrix position, context, and rewrite count.
+   *
+   *   now      its step goes right after the old one and takes the stage
+   *   later    its step goes to the end of today's plan
+   *   a day    the card sleeps until that day, then enters the tray (rollover rule 3)
+   *
+   * Returns the new card, or null when the title is blank.
+   */
+  const continueFrom = (
+    old: Card,
+    line: string,
+    opts: { card?: Partial<Card>; step?: Partial<PlanStep>; when?: When; flash?: boolean } = {},
+  ): Card | null => {
+    const { title, context } = splitContext(line);
+    if (!title) return null;
+    const s = get();
+    const now = Date.now();
+    const when = opts.when ?? 'now';
+    const sleeps = when !== 'now' && when !== 'later' && when > s.today;
+    const carried = context ?? old.context;
+    const next = makeCard(s.today, title, {
+      parentId: old.id, generation: old.generation, x: old.x, y: old.y, target: 'none',
+      ...(carried ? { context: carried } : {}),
+      ...opts.card,
+      ...(sleeps ? { status: 'sleeping' as const, wakeDay: when } : {}),
+    });
+    putCards([{ ...old, status: 'done', completedAt: old.completedAt ?? now, endedAs: 'Done, continued with a next step' }, next], opts.flash);
+    if (!sleeps) {
+      const step: PlanStep = {
+        cardId: next.id, group: 'momentum', actionType: 'timer', actionText: title,
+        why: `Next step after "${old.title}".`, ...opts.step,
+      };
+      putPlan((p) => {
+        const at = when === 'later' ? -1 : p.steps.findIndex((st) => st.cardId === old.id);
+        const steps = [...p.steps];
+        steps.splice(at < 0 ? steps.length : at + 1, 0, step);
+        return { ...p, steps };
+      });
+    }
+    if (get().timer?.cardId === old.id) set({ timer: null });
+    set({ continuing: null, peekId: sleeps || when === 'later' ? null : next.id });
+    return next;
+  };
+
   const snapshot = (): Snapshot => {
     const s = get();
     return { cards: s.cards, plan: s.day.plan, roster: s.settings.roster, learnings: s.settings.learnings };
@@ -358,6 +420,17 @@ export const useApp = create<State>((set, get) => {
         edits.push(`Added "${c.title}"`);
         return `Card added with id ${c.id}.`;
       }
+      case 'continue_card': {
+        const c = need(str('card_id'));
+        const title = str('title');
+        if (!title?.trim()) throw new Error('title is required');
+        const { title: _unused, ...extra } = cardPatch();
+        const when: When = str('wake_day') ?? (str('when') === 'later_today' ? 'later' : 'now');
+        const next = continueFrom(c, title, { card: extra, step: stepPatch(), when, flash: true });
+        if (!next) throw new Error('title is required');
+        edits.push(`Finished "${c.title}" and added "${next.title}"${next.status === 'sleeping' ? ` for ${next.wakeDay}` : ''}`);
+        return `Card ${c.id} marked done. Next step added with id ${next.id}.`;
+      }
       case 'set_status': {
         const c = need(str('card_id'));
         const status = str('status') as 'done' | 'dropped' | 'active';
@@ -401,6 +474,8 @@ export const useApp = create<State>((set, get) => {
     error: null,
     timer: null,
     peekId: null,
+    continuing: null,
+    drafting: null,
 
     async init(backend, user) {
       const today = todayNow();
@@ -420,7 +495,7 @@ export const useApp = create<State>((set, get) => {
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
-          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null,
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null,
         });
         // Card history reads the ancestors; the ritual can start while they load.
         void loadAncestors().catch(() => {});
@@ -648,7 +723,49 @@ export const useApp = create<State>((set, get) => {
       );
     },
 
+    startContinue(cardId) {
+      const c = card(cardId);
+      if (!c) return;
+      if (c.status === 'active' || c.status === 'fired') {
+        putCards([{ ...c, status: 'done', completedAt: Date.now() }]);
+        markStarted();
+      }
+      const { timer } = get();
+      if (timer && (timer.cardId === cardId || timer.mode === 'ready')) set({ timer: null });
+      set({ continuing: cardId, peekId: null });
+    },
+
+    cancelContinue: () => set({ continuing: null }),
+
+    async continueCard(cardId, line, handOff, when = 'now') {
+      const old = card(cardId);
+      if (!old) return;
+      const person = handOff?.target === 'person' ? get().settings.roster.find((p) => p.id === handOff.personId) : undefined;
+      const next = continueFrom(old, line, {
+        when,
+        card: handOff ? { target: handOff.target, personId: person?.id, confidence: 'medium' } : {},
+      });
+      // A card saved for a later day gets its draft from that day's plan.
+      if (!next || !handOff || next.status === 'sleeping') return;
+      set({ drafting: next.id, error: null });
+      try {
+        const text = await draftHandoff(buildCtx(get()), next);
+        patchStep(next.id, {
+          group: 'handoff',
+          actionType: handOff.target === 'person' ? 'message' : 'prompt',
+          actionText: text,
+          recipient: person?.name ?? (handOff.target === 'person' ? undefined : targetLabel(handOff.target)),
+        });
+      } catch (e) {
+        set({ error: explain(e) });
+      } finally {
+        if (get().drafting === next.id) set({ drafting: null });
+      }
+    },
+
     stepShown(cardId) {
+      // The next step form holds the stage, and a draft in the making is not ready to act on.
+      if (get().continuing || get().drafting === cardId) return;
       const { timer } = get();
       if (timer && timer.mode !== 'ready') return; // a running 5 minutes is never interrupted
       if (card(cardId)?.status !== 'active') {

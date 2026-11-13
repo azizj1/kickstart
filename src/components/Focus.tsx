@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, currentStep, stepOpen, timerRunning, useApp } from '../store/app';
+import { boardCards, buildCtx, currentStep, stepOpen, timerRunning, useApp, type HandOff, type When } from '../store/app';
 import { Matrix } from './Matrix';
 import { AskPopover } from './AskPopover';
 import { CopyButton } from './common';
@@ -7,6 +7,9 @@ import { CardHistory } from './History';
 import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import { truncateQuote } from '../lib/chatRef';
+import { addDays, shortDay } from '../lib/dates';
+import { suggestNext } from '../ai/small';
+import { explain } from '../ai/client';
 import type { Card, PlanStep, StepGroup } from '../types';
 
 const GROUP: Record<StepGroup, string> = {
@@ -63,11 +66,17 @@ function Stage() {
 
   // Going to a step counts down 10 seconds, then starts its 5 minutes.
   const stepShown = useApp((s) => s.stepShown);
+  const continuing = useApp((s) => s.continuing);
+  const drafting = useApp((s) => s.drafting);
   const shownId = card?.id;
   const shownStatus = card?.status;
   useEffect(() => {
     if (shownId) stepShown(shownId);
-  }, [shownId, shownStatus, stepShown]);
+  }, [shownId, shownStatus, continuing, drafting, stepShown]);
+
+  // "Done, next step": the form holds the stage until he adds the next step or says there is none.
+  const finished = continuing ? cards.find((c) => c.id === continuing) : undefined;
+  if (finished) return <ContinueForm card={finished} />;
 
   if (!step || !card) return <AllClear />;
 
@@ -89,7 +98,94 @@ function Stage() {
       <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')} data-card-field="title">{card.title}</h1>
       <p className="stage-why" data-card-field="why">{step.why}</p>
       <CardHistory card={card} />
-      {card.status === 'active' ? <StepAction step={step} card={card} /> : <SettledAction step={step} card={card} />}
+      {drafting === card.id
+        ? <p className="settled-state">Claude is writing the draft</p>
+        : card.status === 'active' ? <StepAction step={step} card={card} /> : <SettledAction step={step} card={card} />}
+    </section>
+  );
+}
+
+/**
+ * The next small step toward the same bigger task, typed right after finishing a card.
+ * The new card descends from the finished one. It is his own 5 minute step unless he hands it off,
+ * and it shows now, later today, or in the tray on a day he picks.
+ */
+function ContinueForm({ card }: { card: Card }) {
+  const today = useApp((s) => s.today);
+  const roster = useApp((s) => s.settings.roster);
+  const go = useApp((s) => s.continueCard);
+  const cancel = useApp((s) => s.cancelContinue);
+  const [title, setTitle] = useState('');
+  const [when, setWhen] = useState<When>('now');
+  const [to, setTo] = useState('mine');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const dateInput = useRef<HTMLInputElement>(null);
+  const tomorrow = addDays(today, 1);
+  const picked = when !== 'now' && when !== 'later' && when !== tomorrow;
+
+  const handOff: HandOff | undefined =
+    to === 'mine' ? undefined
+    : to === 'workAi' || to === 'personalAi' ? { target: to }
+    : { target: 'person', personId: to };
+
+  const submit = () => {
+    if (title.trim()) void go(card.id, title, handOff, when);
+  };
+
+  const suggest = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setTitle(await suggestNext(buildCtx(useApp.getState()), card));
+    } catch (e) {
+      setErr(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="stage next-step">
+      <p className="next-done">Done: {card.title}</p>
+      <label className="stage-title" htmlFor="next-title">What is the next step on this?</label>
+      <input id="next-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      <div className="row">
+        <button className="btn hot big" disabled={!title.trim()} onClick={submit}>
+          {when === 'now' ? 'Go' : when === 'later' ? 'Add for later today' : `Save for ${when === tomorrow ? 'tomorrow' : shortDay(when)}`}
+        </button>
+        <button className="btn onink big" disabled={busy} onClick={suggest}>{busy ? 'Thinking' : 'Suggest one'}</button>
+      </div>
+      {err && <p className="inline-error">{err}</p>}
+      <div className="next-options">
+        <div className="seg onink" role="group" aria-label="When">
+          <span className="seg-label">When</span>
+          <button className={when === 'now' ? 'on' : ''} onClick={() => setWhen('now')}>Now</button>
+          <button className={when === 'later' ? 'on' : ''} onClick={() => setWhen('later')}>Later today</button>
+          <button className={when === tomorrow ? 'on' : ''} onClick={() => setWhen(tomorrow)}>Tomorrow</button>
+          <span className="follow">
+            <button className={picked ? 'on' : ''} onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.focus()}>
+              {picked ? shortDay(when) : 'Pick a date'}
+            </button>
+            <input ref={dateInput} type="date" className="date-hidden" min={tomorrow} value={picked ? when : ''} onChange={(e) => setWhen(e.target.value || 'now')} tabIndex={-1} />
+          </span>
+        </div>
+        <label className="next-to">
+          Hand this off
+          <select value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="mine">Mine</option>
+            {roster.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="workAi">Work AI</option>
+            <option value="personalAi">Personal AI</option>
+          </select>
+        </label>
+      </div>
+      {when !== 'now' && when !== 'later' && (
+        <p className="stage-why">It leaves today's plan and comes back in the tray that morning, ready to add.</p>
+      )}
+      <div className="stage-foot">
+        <button className="link onink" onClick={cancel}>Nothing more, it is finished</button>
+      </div>
     </section>
   );
 }
@@ -101,6 +197,7 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
   const keepGoing = useApp((s) => s.timerKeepGoing);
   const stop = useApp((s) => s.timerStop);
   const finish = useApp((s) => s.finishStep);
+  const next = useApp((s) => s.startContinue);
   const sendChat = useApp((s) => s.sendChat);
   const mine = timer?.cardId === card.id ? timer : null;
   const now = useNow(!!mine);
@@ -132,12 +229,13 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
           : mine.mode === 'up'
             ? 'Past five minutes. No clock to beat now.'
             : solo
-              ? step.actionText
+              ? (step.actionText !== card.title ? step.actionText : 'Five minutes on this one.')
               : 'Five minutes to get this one out the door.'}
       </p>
       <div className="row">
         {rang && <button className="btn hot big" onClick={keepGoing}>Keep going</button>}
         {solo && !rang && <button className="btn hot big" onClick={() => finish(card.id, 'done')}>Done</button>}
+        {solo && !rang && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
         {solo && rang ? (
           <>
             <button
@@ -153,6 +251,7 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
               Stop here
             </button>
             <button className="btn onink big" onClick={() => finish(card.id, 'done')}>It's done</button>
+            <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>
           </>
         ) : (
           <button className="btn onink big" onClick={stop}>Stop the timer</button>
@@ -164,6 +263,7 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
 
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
+  const next = useApp((s) => s.startContinue);
   const skip = useApp((s) => s.skipStep);
   const defer = useApp((s) => s.deferStep);
   const editText = useApp((s) => s.editStepText);
@@ -194,10 +294,11 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
 
       {step.actionType === 'timer' && (
         <div className="action">
-          {!running && <p className="first-step" data-card-field="action"><span>First 5 minutes</span>{step.actionText}</p>}
+          {!running && step.actionText !== card.title && <p className="first-step" data-card-field="action"><span>First 5 minutes</span>{step.actionText}</p>}
           <div className="row">
             <StepTimer step={step} card={card} solo />
             {!running && <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>}
+            {!running && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
           </div>
         </div>
       )}
@@ -222,6 +323,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
       {!(running && !isHandoff) && (
         <div className="stage-foot">
           {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => finish(card.id, 'done')}>Mark done</button>}
+          {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => next(card.id)}>Done, next step</button>}
           <button className="link onink" onClick={() => skip(card.id)}>Skip for now</button>
           {!verdictOnly && <button className="link onink" onClick={() => defer(card.id)}>Not today</button>}
           {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
@@ -237,6 +339,7 @@ const draftRows = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.leng
 function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
   const reopen = useApp((s) => s.reopenCard);
   const finish = useApp((s) => s.finishStep);
+  const next = useApp((s) => s.startContinue);
   const running = useApp((s) => timerRunning(s, card.id));
   const fired = card.status === 'fired';
   const hasText = step.actionText.trim().length > 0;
@@ -257,6 +360,8 @@ function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
       <div className="row">
         {hasText && step.actionType !== 'timer' && <CopyButton text={step.actionText} label="Copy again" className="btn onink big" />}
         {fired && <button className="btn hot big" onClick={() => finish(card.id, 'done')}>It came back, done</button>}
+        {fired && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
+        {card.status === 'done' && <button className="btn onink big" onClick={() => next(card.id)}>Next step</button>}
         {fired && !running && <StepTimer step={step} card={card} solo={false} />}
         <button className="btn onink big" onClick={() => reopen(card.id)}>Reopen</button>
       </div>

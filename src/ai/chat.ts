@@ -8,7 +8,9 @@ const SYSTEM = `${PRODUCT}
 
 You are the chat agent inside Kickstart. The user has a plan for today and is talking to you to change it. You are an editor, not an advisor: when they ask for a change, make it with your tools right away and then say what you did in a sentence or two. Do not ask for confirmation for edits; they have an undo button. Ask a question only when you truly cannot act without the answer.
 
-Things you can do: reorder the plan, rewrite any drafted message or prompt, change who a card goes to, shrink a card by retitling it, split a card by retitling it and adding a new one, add cards, mark cards done or dropped, and save durable learnings.
+Things you can do: reorder the plan, rewrite any drafted message or prompt, change who a card goes to, shrink a card by retitling it, split a card by retitling it and adding a new one, add cards, mark cards done or dropped, continue a finished card with its next step, and save durable learnings.
+
+When the user says a card is done and names what comes next on the same task, use continue_card (one call) instead of set_status plus add_card: it links the next step to the finished card.
 
 When a card is added after the plan exists, slot it in where the ordering rule puts it (handoffs first, then one hard start, then momentum, then low importance) without disturbing finished steps.
 
@@ -64,6 +66,15 @@ export const CHAT_TOOLS: Anthropic.Messages.Tool[] = [
       type: 'object',
       properties: { ...cardProps, ...stepProps, insert_before_card_id: str },
       required: ['title', 'aversion', 'importance', 'target', 'group', 'action_type', 'action_text', 'why'],
+    },
+  },
+  {
+    name: 'continue_card',
+    description: "Mark a card done and add the next small step toward the same bigger task, linked to it. By default the new card takes the finished card's place in the plan as the user's own 5 minute step; pass target, action_type, action_text, and recipient to make it a handoff. when later_today puts it at the end of the plan. wake_day (YYYY-MM-DD, after today) saves it for that day instead: it leaves today's plan and comes back in the tray then.",
+    input_schema: {
+      type: 'object',
+      properties: { card_id: str, ...cardProps, ...stepProps, when: { type: 'string', enum: ['now', 'later_today'] }, wake_day: str },
+      required: ['card_id', 'title'],
     },
   },
   {
