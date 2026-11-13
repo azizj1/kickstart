@@ -10,5 +10,7 @@ export const firebaseConfig = {
   appId: '1:224156736221:web:c941539b81d5f559f71934',
 };
 
-// Set VITE_LOCAL_MODE=1 to run against browser local storage with no sign in, for trying changes out.
-export const firebaseConfigured = firebaseConfig.apiKey !== '' && !import.meta.env.VITE_LOCAL_MODE;
+// Adding ?local to the URL forces local mode (browser storage, no sign in). Handy for trying things out and for tests.
+const forceLocal = typeof location !== 'undefined' && new URLSearchParams(location.search).has('local');
+
+export const firebaseConfigured = firebaseConfig.apiKey !== '' && !forceLocal;

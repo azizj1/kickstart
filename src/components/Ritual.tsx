@@ -146,9 +146,21 @@ function DumpStep({ board }: { board: Card[] }) {
     setText('');
   };
 
+  // Anything still sitting in the box when he leaves this step counts as a task,
+  // so a title typed without pressing Enter is never lost.
+  const pending = useRef('');
+  pending.current = text;
+  useEffect(
+    () => () => {
+      const left = pending.current.trim();
+      if (left) useApp.getState().addCards([left]);
+    },
+    [],
+  );
+
   return (
     <div className="dump">
-      <h1>What do you NOT want to do today?!</h1>
+      <h1>What do you NOT want to do today?</h1>
       <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each.</p>
       <input
         ref={input}
