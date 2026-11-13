@@ -6,7 +6,7 @@ export const fmt = (secs: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** Seconds to show: remaining while counting down, elapsed past the bell while counting up. */
+/** Seconds to show: remaining while counting down (the ready count or the 5 minutes), elapsed past the bell while counting up. */
 export function timerValue(t: TimerState, now: number): number {
   const elapsed = (now - t.startedAt) / 1000;
   return t.mode === 'up' ? elapsed - t.seconds : Math.max(0, t.seconds - elapsed);
@@ -48,6 +48,7 @@ function chime() {
 export function TimerDriver() {
   const timer = useApp((s) => s.timer);
   const rang = useApp((s) => s.timerRang);
+  const start = useApp((s) => s.startTimer);
   const now = useNow(!!timer);
 
   useEffect(() => {
@@ -56,6 +57,11 @@ export function TimerDriver() {
       return;
     }
     const v = timerValue(timer, now);
+    if (timer.mode === 'ready') {
+      if (v <= 0) start(timer.cardId);
+      else document.title = `Starting in ${Math.ceil(v)} | Kickstart`;
+      return;
+    }
     if (timer.mode === 'down' && v <= 0) {
       rang();
       chime();
@@ -63,7 +69,7 @@ export function TimerDriver() {
     }
     document.title =
       timer.mode === 'rang' ? 'Time is up | Kickstart' : `${timer.mode === 'up' ? '+' : ''}${fmt(v)} | Kickstart`;
-  }, [timer, now, rang]);
+  }, [timer, now, rang, start]);
 
   return null;
 }

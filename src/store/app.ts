@@ -19,9 +19,18 @@ import {
 export interface TimerState {
   cardId: string;
   startedAt: number;
-  mode: 'down' | 'up' | 'rang'; // counting down, counting up after "keep going", or waiting for a choice at zero
+  // ready: the 10 second count before the 5 minutes start on their own; down: the 5 minutes;
+  // up: counting up after "keep going"; rang: waiting for a choice at zero
+  mode: 'ready' | 'down' | 'up' | 'rang';
   seconds: number;
 }
+
+/** Seconds of breathing room before the 5 minute timer starts on its own. */
+export const READY_SECONDS = 10;
+
+/** True while the 5 minutes (or the count up after them) run for this card; false during the ready count. */
+export const timerRunning = (s: { timer: TimerState | null }, cardId: string) =>
+  s.timer?.cardId === cardId && s.timer.mode !== 'ready';
 
 interface Snapshot {
   cards: Card[];
@@ -89,6 +98,7 @@ interface State {
   addCardToPlan(title: string): Promise<void>;
 
   // timer
+  stepShown(cardId: string): void;
   startTimer(cardId: string): void;
   timerRang(): void;
   timerKeepGoing(): void;
@@ -589,6 +599,7 @@ export const useApp = create<State>((set, get) => {
 
     deferStep: (cardId) => {
       patchStep(cardId, { deferred: true });
+      if (get().timer?.cardId === cardId) set({ timer: null });
       set({ peekId: null });
     },
     editStepText: (cardId, text) => patchStep(cardId, { actionText: text }),
@@ -629,6 +640,17 @@ export const useApp = create<State>((set, get) => {
         `I just added a card: "${c.title}" (id ${c.id}). It has a placeholder step at the end of the plan. Judge its aversion and importance, set a delegation target if one is obvious, write its ready action with update_step, and move it to where the ordering rule puts it. Do not touch finished steps. Do not add another card for it.`,
         `Added a card: ${c.title}`,
       );
+    },
+
+    stepShown(cardId) {
+      const { timer } = get();
+      if (timer && timer.mode !== 'ready') return; // a running 5 minutes is never interrupted
+      if (card(cardId)?.status !== 'active') {
+        if (timer) set({ timer: null });
+        return;
+      }
+      if (timer?.cardId === cardId) return;
+      set({ timer: { cardId, startedAt: Date.now(), mode: 'ready', seconds: READY_SECONDS } });
     },
 
     startTimer(cardId) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, currentStep, stepOpen, useApp } from '../store/app';
+import { boardCards, currentStep, stepOpen, timerRunning, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { AskPopover } from './AskPopover';
 import { CopyButton } from './common';
@@ -60,6 +60,15 @@ function Stage() {
   const peeked = peekId ? plan.steps.find((st) => st.cardId === peekId) : undefined;
   const step = peeked ?? now;
   const card = step && cards.find((c) => c.id === step.cardId);
+
+  // Going to a step counts down 10 seconds, then starts its 5 minutes.
+  const stepShown = useApp((s) => s.stepShown);
+  const shownId = card?.id;
+  const shownStatus = card?.status;
+  useEffect(() => {
+    if (shownId) stepShown(shownId);
+  }, [shownId, shownStatus, stepShown]);
+
   if (!step || !card) return <AllClear />;
 
   const peeking = !!peeked && peeked.cardId !== now?.cardId;
@@ -85,7 +94,7 @@ function Stage() {
   );
 }
 
-/** The 5 minute clock, available on every step. Shows the start button, or the running clock with its choices. */
+/** The 5 minute clock, available on every step. Shows the ready count (click to hold off), the start button, or the running clock with its choices. */
 function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boolean }) {
   const timer = useApp((s) => s.timer);
   const start = useApp((s) => s.startTimer);
@@ -100,6 +109,14 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
     return (
       <button className={solo ? 'btn hot big' : 'btn onink big'} onClick={() => start(card.id)}>
         Start 5 minutes
+      </button>
+    );
+  }
+
+  if (mine.mode === 'ready') {
+    return (
+      <button className={solo ? 'btn hot big' : 'btn onink big'} onClick={stop} title="Click to hold off">
+        5 minutes start in {Math.ceil(timerValue(mine, now))}
       </button>
     );
   }
@@ -150,7 +167,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const skip = useApp((s) => s.skipStep);
   const defer = useApp((s) => s.deferStep);
   const editText = useApp((s) => s.editStepText);
-  const running = useApp((s) => s.timer?.cardId === card.id);
+  const running = useApp((s) => timerRunning(s, card.id));
 
   const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
   const verdictOnly = step.actionType === 'none';
@@ -220,7 +237,7 @@ const draftRows = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.leng
 function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
   const reopen = useApp((s) => s.reopenCard);
   const finish = useApp((s) => s.finishStep);
-  const running = useApp((s) => s.timer?.cardId === card.id);
+  const running = useApp((s) => timerRunning(s, card.id));
   const fired = card.status === 'fired';
   const hasText = step.actionText.trim().length > 0;
   return (
