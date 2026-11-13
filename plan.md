@@ -266,3 +266,8 @@ Details are in README.md.
 | 12 | Plan screen | Focus view, one step at a time; timer behavior as in 2.3. |
 | 13 | Stack | React, TypeScript, Vite, GitHub Pages. |
 | 14 | Name and location | Kickstart, in `~/projects/kickstart`. |
+| 15 | Ritual clock | Counts only time the page is open and visible; a refresh resumes from the saved total. Durations read as "5m 30s". |
+| 16 | Card history | Every earlier version of a card's text stays recoverable and shows behind a quiet History control. |
+| 17 | Turn into a new task | Any tray card can become a new task; the old card is marked done and stays as the new card's history. Rewrite count carries over unchanged. |
+| 18 | Keep as is | A tray card written less than 15 hours ago can go back on today's board unchanged. |
+| 19 | Pointing the chat at a card | Highlighting text on a card opens a small box that sends a chat message with the card and the highlighted text attached. |
