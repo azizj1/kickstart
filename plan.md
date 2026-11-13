@@ -144,6 +144,13 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 
 Sleeping cards are the only future dated items in the app. They hold follow ups and next steps saved for a later day.
 
+**The Upcoming page** lists every sleeping card, grouped by the day it wakes, soonest first. Each row shows the title, whether it is a next step, a follow up, or a check for a reply, who it is handed to, and its History. Exits:
+* A date control moves the wake day to any later day.
+* "Bring to today": a next step goes on today's board as is; a follow up becomes today's "Check in with X about Y" card, as "Follow up today" does in the tray. Either way it gets a plan step when today's plan exists.
+* "Drop": archived as "Dropped before its day".
+
+The chat agent does not see sleeping cards.
+
 ## 5. Memory and settings
 
 One visible settings page with two parts, both included in every Claude call:
@@ -239,7 +246,7 @@ src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, suggest a next step, draft a handoff or a check in message, consolidate memory
-src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Archive
+src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive
 firestore.rules           security rules
 .github/workflows/deploy.yml   build and deploy to GitHub Pages
 ```
@@ -288,3 +295,4 @@ Details are in README.md.
 | 20 | Timer start | Going to an open step starts the 5 minutes on its own after a 10 second count; clicking during the count holds it off. |
 | 21 | Context for Claude | Each card has an optional context field, typed as a trailing parenthetical at dump or edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
 | 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. |
+| 23 | Upcoming page | Sleeping cards are listed on their own tab, where he can move the day, bring one to today, or drop it. The chat agent does not see them. |

@@ -1,0 +1,76 @@
+import { useMemo } from 'react';
+import { upcomingCards, useApp } from '../store/app';
+import { addDays, prettyDay } from '../lib/dates';
+import { CardHistory } from './History';
+import type { Card, Person } from '../types';
+
+const KIND: Record<Card['kind'], string> = {
+  task: 'Next step',
+  followup: 'Follow up',
+  responseCheck: 'Check for a reply',
+};
+
+const handedTo = (c: Card, roster: Person[]): string | null =>
+  c.target === 'person' ? roster.find((p) => p.id === c.personId)?.name ?? 'a person'
+    : c.target === 'workAi' ? 'Work AI'
+    : c.target === 'personalAi' ? 'Personal AI'
+    : null;
+
+/** Cards saved for a later day, grouped by the day they come back in the tray. */
+export function UpcomingPage() {
+  const cards = useApp((s) => s.cards);
+  const today = useApp((s) => s.today);
+  const roster = useApp((s) => s.settings.roster);
+  const move = useApp((s) => s.upcomingMove);
+  const bring = useApp((s) => s.upcomingBringToday);
+  const drop = useApp((s) => s.upcomingDrop);
+  const setScreen = useApp((s) => s.setScreen);
+
+  const groups = useMemo(() => {
+    const byDay = new Map<string, Card[]>();
+    for (const c of upcomingCards({ cards })) {
+      const day = c.wakeDay ?? '';
+      byDay.set(day, [...(byDay.get(day) ?? []), c]);
+    }
+    return [...byDay.entries()];
+  }, [cards]);
+
+  return (
+    <div className="archive-page">
+      <h1>Upcoming</h1>
+      <p className="lede">Follow ups and next steps saved for a later day. Each one comes back in the tray on its day.</p>
+
+      {groups.length === 0 && <p className="empty">Nothing saved for a later day.</p>}
+
+      {groups.map(([day, list]) => (
+        <section key={day}>
+          <h2>{day ? prettyDay(day) : 'No day set'}</h2>
+          <ul className="archive upcoming">
+            {list.map((c) => {
+              const who = handedTo(c, roster);
+              return (
+                <li key={c.id}>
+                  <div>
+                    <span className="archive-title">{c.title}</span>
+                    <span className="hint upcoming-kind">{KIND[c.kind]}{who ? `, ${who}` : ''}</span>
+                    <CardHistory card={c} />
+                  </div>
+                  <input
+                    type="date"
+                    aria-label={`Day "${c.title}" comes back`}
+                    min={addDays(today, 1)}
+                    value={c.wakeDay ?? ''}
+                    onChange={(e) => e.target.value && move(c.id, e.target.value)}
+                  />
+                  <button className="link" onClick={() => bring(c.id)}>Bring to today</button>
+                  <button className="link" onClick={() => drop(c.id)}>Drop</button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      <button className="link" onClick={() => setScreen('auto')}>Back to today</button>
+    </div>
+  );
+}

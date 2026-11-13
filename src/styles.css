@@ -377,6 +377,12 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .archive { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .archive li { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; }
 .archive-title { font-weight: 600; }
+.archive.upcoming li { grid-template-columns: 1fr auto auto auto; align-items: center; }
+.upcoming-kind { display: block; }
+@media (max-width: 600px) {
+  .archive.upcoming li { grid-template-columns: 1fr 1fr; }
+  .archive.upcoming li > div { grid-column: 1 / -1; }
+}
 
 /* ---------- Card history: one quiet word until opened ---------- */
 

@@ -49,7 +49,7 @@ export interface HandOff {
 /** When a next step shows up: on the stage now, at the end of today's plan, or in the tray on a later day. */
 export type When = 'now' | 'later' | Day;
 
-export type Screen = 'auto' | 'ritual' | 'settings' | 'archive';
+export type Screen = 'auto' | 'ritual' | 'settings' | 'archive' | 'upcoming';
 
 interface State {
   phase: 'loading' | 'ready' | 'failed';
@@ -98,6 +98,11 @@ interface State {
   trayFollowUpLater(id: string, date: Day, scheduled: boolean): void;
   trayConvert(id: string, title: string): void;
 
+  // Upcoming page: sleeping cards before their wake day
+  upcomingMove(id: string, day: Day): void;
+  upcomingBringToday(id: string): void;
+  upcomingDrop(id: string): void;
+
   // plan and focus
   buildPlan(): Promise<void>;
   finishStep(cardId: string, status: 'done' | 'fired' | 'dropped'): void;
@@ -141,6 +146,12 @@ export const boardCards = (s: Pick<State, 'cards' | 'today'>): Card[] =>
 
 export const trayCards = (s: Pick<State, 'cards'>): Card[] =>
   s.cards.filter((c) => c.status === 'expiring').sort((a, b) => a.createdAt - b.createdAt);
+
+/** Sleeping cards, soonest wake day first. */
+export const upcomingCards = (s: Pick<State, 'cards'>): Card[] =>
+  s.cards
+    .filter((c) => c.status === 'sleeping')
+    .sort((a, b) => (a.wakeDay ?? '').localeCompare(b.wakeDay ?? '') || a.createdAt - b.createdAt);
 
 /** A step still needs the user when its card is active and he has not deferred it. */
 export const stepOpen = (step: PlanStep, cards: Card[]): boolean => {
@@ -255,6 +266,20 @@ export const useApp = create<State>((set, get) => {
 
   const patchStep = (cardId: string, patch: Partial<PlanStep>) =>
     putPlan((p) => ({ ...p, steps: p.steps.map((st) => (st.cardId === cardId ? { ...st, ...patch } : st)) }));
+
+  /** The handed off card is archived and a follow up card for it goes on today's board. */
+  const followUpNow = (c: Card): Card[] => {
+    const person = get().settings.roster.find((p) => p.id === c.personId);
+    const who = person?.name ?? (c.target === 'workAi' ? 'Work AI' : c.target === 'personalAi' ? 'Personal AI' : 'them');
+    const base = c.kind === 'task' ? c.title : c.note ?? c.title;
+    return [
+      { ...c, status: 'archived', endedAs: 'Followed up' },
+      makeCard(get().today, person ? `Check in with ${who} about: ${base}` : `Check the result from ${who}: ${base}`, {
+        kind: 'followup', parentId: c.id, note: base,
+        target: person ? 'person' : 'none', personId: person?.id, confidence: person ? 'high' : undefined,
+      }),
+    ];
+  };
 
   const markStarted = () => {
     if (!get().day.firstStartAt) putDay({ firstStartAt: Date.now() });
@@ -590,17 +615,7 @@ export const useApp = create<State>((set, get) => {
 
     trayFollowUpToday(id) {
       const c = card(id);
-      if (!c) return;
-      const person = get().settings.roster.find((p) => p.id === c.personId);
-      const who = person?.name ?? (c.target === 'workAi' ? 'Work AI' : c.target === 'personalAi' ? 'Personal AI' : 'them');
-      const base = c.kind === 'task' ? c.title : c.note ?? c.title;
-      putCards([
-        { ...c, status: 'archived', endedAs: 'Followed up' },
-        makeCard(get().today, person ? `Check in with ${who} about: ${base}` : `Check the result from ${who}: ${base}`, {
-          kind: 'followup', parentId: c.id, note: base,
-          target: person ? 'person' : 'none', personId: person?.id, confidence: person ? 'high' : undefined,
-        }),
-      ]);
+      if (c) putCards(followUpNow(c));
     },
 
     trayFollowUpLater(id, date, scheduled) {
@@ -628,6 +643,30 @@ export const useApp = create<State>((set, get) => {
         { ...c, status: 'done', completedAt: Date.now(), endedAs: 'Done, turned into a new task' },
         makeCard(get().today, title, { parentId: c.id, generation: c.generation, context: c.context }),
       ]);
+    },
+
+    upcomingMove(id, day) {
+      const c = card(id);
+      if (c?.status === 'sleeping' && day > get().today) putCards([{ ...c, wakeDay: day }]);
+    },
+
+    upcomingBringToday(id) {
+      const c = card(id);
+      if (c?.status !== 'sleeping') return;
+      // A next step goes back on the board as is; a follow up becomes today's check in card.
+      const changed: Card[] = c.kind === 'task'
+        ? [{ ...c, status: 'active', boardDay: get().today, wakeDay: undefined }]
+        : followUpNow(c);
+      putCards(changed);
+      const back = changed[changed.length - 1];
+      putPlan((p) => ({ ...p, steps: [...p.steps, fallbackStep(back)] }));
+    },
+
+    upcomingDrop(id) {
+      const c = card(id);
+      if (c?.status !== 'sleeping') return;
+      putCards([{ ...c, status: 'archived', endedAs: 'Dropped before its day' }]);
+      set({ cards: get().cards.filter((x) => x.id !== id) });
     },
 
     async buildPlan() {
