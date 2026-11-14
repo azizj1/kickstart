@@ -380,12 +380,18 @@ function AllClear() {
   const mins = day.firstStartAt && day.plan ? Math.max(0, Math.round((day.firstStartAt - day.plan.generatedAt) / 60000)) : null;
   return (
     <section className="stage clear">
-      <h1 className="stage-title">Nothing left that needs you right now.</h1>
-      <p className="stage-why">
-        {done} done, {fired} handed off{waiting ? `, ${waiting} left to wait` : ''}.
-        {mins !== null && ` You started ${mins < 1 ? 'within a minute' : `${mins} minute${mins === 1 ? '' : 's'}`} after the plan was ready.`}
+      <p className="clear-eyebrow">All clear</p>
+      <h1 className="stage-title">You got through everything you didn't want to do.</h1>
+      <p className="clear-kicker">
+        {waiting ? 'The rest is waiting on other people. ' : ''}The rest of the day is yours. Go have fun.
       </p>
-      <p className="stage-why">Handed off cards come back in the tray next time, so you can check they landed.</p>
+      <ul className="clear-stats">
+        <li><b>{done}</b> done</li>
+        <li><b>{fired}</b> handed off</li>
+        {waiting > 0 && <li><b>{waiting}</b> waiting</li>}
+        {mins !== null && <li><b>{mins < 1 ? '<1' : mins}</b> {mins === 1 ? 'minute' : 'minutes'} to get started</li>}
+      </ul>
+      {fired > 0 && <p className="clear-note">Handed off cards come back in the tray next time, so you can check they landed.</p>}
     </section>
   );
 }

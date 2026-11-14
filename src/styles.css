@@ -265,6 +265,11 @@ main { flex: 1; padding: 28px; min-height: 0; }
 .first-step span { -webkit-user-select: none; user-select: none; display: block; font-size: 0.95rem; font-weight: 600; color: var(--heat); margin-bottom: 4px; }
 .stage-foot { margin-top: auto; padding-top: 24px; display: flex; gap: 22px; flex-wrap: wrap; }
 .stage.clear { justify-content: center; }
+.clear-eyebrow { color: var(--heat); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.9rem; }
+.clear-kicker { font: 700 clamp(1.3rem, 2.4vw, 1.9rem)/1.2 var(--display); letter-spacing: -0.02em; color: var(--heat); max-width: 32ch; }
+.clear-stats { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 14px 40px; color: rgba(255, 255, 255, 0.72); }
+.clear-stats b { display: block; font: 800 2.2rem/1 var(--display); color: #fff; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.clear-note { color: rgba(255, 255, 255, 0.55); font-size: 0.95rem; max-width: 60ch; }
 
 /* Done, next step */
 .next-done { color: rgba(255, 255, 255, 0.72); font-weight: 600; }
