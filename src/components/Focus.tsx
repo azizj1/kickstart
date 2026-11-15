@@ -3,7 +3,7 @@ import { boardCards, buildCtx, currentStep, stepOpen, timerRunning, useApp, type
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
-import { CopyButton } from './common';
+import { CopyButton, copyText } from './common';
 import { CardHistory } from './History';
 import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
@@ -271,6 +271,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const defer = useApp((s) => s.deferStep);
   const editText = useApp((s) => s.editStepText);
   const running = useApp((s) => timerRunning(s, card.id));
+  const draftRef = useRef<HTMLTextAreaElement>(null);
 
   const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
   const verdictOnly = step.actionType === 'none';
@@ -283,12 +284,16 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
           <label htmlFor="draft">
             {step.actionType === 'message' ? `Message for ${step.recipient || 'them'}` : `Prompt for ${step.recipient || 'your AI'}`}
           </label>
-          <textarea id="draft" data-card-field="action" key={step.actionText} defaultValue={step.actionText} rows={draftRows(step.actionText)}
+          <textarea ref={draftRef} id="draft" data-card-field="action" key={step.actionText} defaultValue={step.actionText} rows={draftRows(step.actionText)}
             onBlur={(e) => e.target.value !== step.actionText && editText(card.id, e.target.value)} />
           <div className="row">
-            <CopyButton text={step.actionText} label={step.actionType === 'message' ? 'Copy message' : 'Copy prompt'} className="btn hot big" />
-            <button className="btn onink big" onClick={() => finish(card.id, 'fired')}>
-              {step.actionType === 'message' ? 'Sent it' : 'Pasted it'}
+            <button
+              className="btn hot big"
+              onClick={async () => {
+                if (await copyText(draftRef.current?.value ?? step.actionText)) finish(card.id, 'fired');
+              }}
+            >
+              {step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
             </button>
             {!running && <StepTimer step={step} card={card} solo={false} />}
           </div>
