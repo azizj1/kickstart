@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, currentStep, stepOpen, timerRunning, useApp, type HandOff, type When } from '../store/app';
 import { Matrix } from './Matrix';
+import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
 import { CopyButton } from './common';
 import { CardHistory } from './History';
@@ -120,7 +121,6 @@ function ContinueForm({ card }: { card: Card }) {
   const [to, setTo] = useState('mine');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const dateInput = useRef<HTMLInputElement>(null);
   const tomorrow = addDays(today, 1);
   const picked = when !== 'now' && when !== 'later' && when !== tomorrow;
 
@@ -163,12 +163,16 @@ function ContinueForm({ card }: { card: Card }) {
           <button className={when === 'now' ? 'on' : ''} onClick={() => setWhen('now')}>Now</button>
           <button className={when === 'later' ? 'on' : ''} onClick={() => setWhen('later')}>Later today</button>
           <button className={when === tomorrow ? 'on' : ''} onClick={() => setWhen(tomorrow)}>Tomorrow</button>
-          <span className="follow">
-            <button className={picked ? 'on' : ''} onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.focus()}>
-              {picked ? shortDay(when) : 'Pick a date'}
-            </button>
-            <input ref={dateInput} type="date" className="date-hidden" min={tomorrow} value={picked ? when : ''} onChange={(e) => setWhen(e.target.value || 'now')} tabIndex={-1} />
-          </span>
+          <DatePicker
+            value={picked ? when : ''}
+            min={tomorrow}
+            today={today}
+            onChange={setWhen}
+            label={picked ? shortDay(when) : 'Pick a date'}
+            ariaLabel="Pick a date"
+            className={picked ? 'on' : ''}
+            icon={false}
+          />
         </div>
         <label className="next-to">
           Hand this off

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { upcomingCards, useApp } from '../store/app';
-import { addDays, prettyDay } from '../lib/dates';
+import { addDays, prettyDay, shortDay } from '../lib/dates';
+import { DatePicker } from './DatePicker';
 import { CardHistory } from './History';
 import type { Card, Person } from '../types';
 
@@ -55,12 +56,13 @@ export function UpcomingPage() {
                     <span className="hint upcoming-kind">{KIND[c.kind]}{who ? `, ${who}` : ''}</span>
                     <CardHistory card={c} />
                   </div>
-                  <input
-                    type="date"
-                    aria-label={`Day "${c.title}" comes back`}
-                    min={addDays(today, 1)}
+                  <DatePicker
                     value={c.wakeDay ?? ''}
-                    onChange={(e) => e.target.value && move(c.id, e.target.value)}
+                    min={addDays(today, 1)}
+                    today={today}
+                    onChange={(d) => move(c.id, d)}
+                    label={c.wakeDay ? shortDay(c.wakeDay) : 'Pick a day'}
+                    ariaLabel={`Day "${c.title}" comes back`}
                   />
                   <button className="link" onClick={() => bring(c.id)}>Bring to today</button>
                   <button className="link" onClick={() => drop(c.id)}>Drop</button>

@@ -24,6 +24,9 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    * X axis: aversion, how much he does not want to do it (left is low, right is high).
    * Y axis: importance (bottom is low, top is high).
    * Positions are continuous (stored as 0 to 1 on each axis), not just a quadrant.
+   * Labels read straight across, never rotated: "Important" and "Less important" up the side, "Don't mind doing it" and "Hate doing it" along the bottom. Each corner joins the two, for example "Important, and I hate doing it". The corners describe, they do not prescribe: no "Start here" or "Hand off or drop", so the label never nudges where a card goes.
+   * The important, hated corner is drawn larger (60% of the width and height) because most cards land there. Only the drawing stretches: 0.5 is still the middle of each axis in the stored data, so the plan prompt's "bottom half of importance" still matches what he sees.
+   * Corner colors: tomato for important and hated, moss for important and fine, and muted versions of each in the bottom row. Each chip carries a dot in its corner's color and wraps to two lines instead of cutting the title off.
 4. **Delegation pass.** Done AFTER the matrix, with the board visible, so thinking is spent on the important cards. For each card, one tap:
    * Person (picked from the roster in settings)
    * Work AI
@@ -246,10 +249,20 @@ src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, suggest a next step, draft a handoff or a check in message, consolidate memory
-src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive
+src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive, DatePicker
 firestore.rules           security rules
 .github/workflows/deploy.yml   build and deploy to GitHub Pages
 ```
+
+### 6.3 Visual design: Morning paper
+
+Chosen 2026-11-14 from three directions (warm paper, all dark, tidied current look).
+
+* Warm paper ground, ink text, Fraunces for headings, Figtree for body and numbers.
+* One accent, tomato, for the main action on a screen and for the important, hated corner. Moss marks easy things. Selected chips and segments are ink, everywhere.
+* The focus stage stays dark ink so the current step stands apart from everything else.
+* Dates are picked in the app's own popover (`DatePicker`), never the browser's native date input: one tap shortcuts, past days greyed out, today outlined, the chosen day filled.
+* Tokens live at the top of `src/styles.css`.
 
 ## 7. Setup split
 
@@ -296,3 +309,4 @@ Details are in README.md.
 | 21 | Context for Claude | Each card has an optional context field, typed as a trailing parenthetical at dump or edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
 | 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. |
 | 23 | Upcoming page | Sleeping cards are listed on their own tab, where he can move the day, bring one to today, or drop it. The chat agent does not see them. |
+| 24 | Visual theme | Morning paper (section 6.3). Matrix labels straight across, descriptive corners, larger important and hated corner drawn without changing stored positions. Themed date picker replaces native date inputs. |

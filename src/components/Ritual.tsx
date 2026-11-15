@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
+import { DatePicker } from './DatePicker';
 import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
@@ -213,7 +214,7 @@ function MatrixStep({ board }: { board: Card[] }) {
   return (
     <div className="matrix-step">
       <div className="step-head">
-        <h1>How much do you dread it, and how much does it matter?</h1>
+        <h1>How much do you hate doing it, and how much does it matter?</h1>
         <p className="lede">Drag each card onto the board. Go with your gut; a few seconds per card.</p>
       </div>
       <Matrix cards={board.filter((c) => c.status === 'active')} onPlace={(id, x, y) => patchCard(id, { x, y })} showDock />
@@ -401,7 +402,6 @@ function HandedOffTray({ card }: { card: Card }) {
   const followToday = useApp((s) => s.trayFollowUpToday);
   const followLater = useApp((s) => s.trayFollowUpLater);
   const [converting, setConverting] = useState(false);
-  const dateInput = useRef<HTMLInputElement>(null);
   const [date, setDate] = useState(today);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -441,10 +441,7 @@ function HandedOffTray({ card }: { card: Card }) {
           <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>
             {isCheck ? 'Nudge again' : 'Follow up'}
           </button>
-          <button className="datechip" onClick={() => dateInput.current?.showPicker?.() ?? dateInput.current?.focus()} aria-label="Pick the follow up day">
-            {dateLabel}
-          </button>
-          <input ref={dateInput} type="date" className="date-hidden" min={today} value={date} onChange={(e) => setDate(e.target.value || today)} tabIndex={-1} />
+<DatePicker value={date} min={today} today={today} onChange={setDate} label={dateLabel} ariaLabel="Pick the follow up day" className="datechip" />
         </span>
         <button className="btn" onClick={() => setConverting(true)}>Turn into a new task</button>
       </div>

@@ -14,9 +14,17 @@ interface Props {
 const clamp = (n: number) => Math.min(0.96, Math.max(0.04, n));
 
 /**
- * The one matrix: X is aversion (left: don't mind, right: dread it), Y is importance (top: high).
- * Positions are continuous, stored as 0..1 on each axis.
+ * The field is drawn with the important, hated corner larger, because most cards land there.
+ * Stored positions are unchanged: 0.5 is still the middle of each axis, and the plan reads the
+ * same numbers. Only the drawing stretches: 0..0.5 takes the first 40% and 0.5..1 the other 60%.
  */
+export const SPLIT = 0.4;
+const toView = (v: number) => (v < 0.5 ? v * (SPLIT / 0.5) : SPLIT + (v - 0.5) * ((1 - SPLIT) / 0.5));
+const fromView = (p: number) => (p < SPLIT ? p * (0.5 / SPLIT) : 0.5 + (p - SPLIT) * (0.5 / (1 - SPLIT)));
+
+/** Which region a placed card sits in, for its color dot. */
+const region = (c: Card) => (c.x === null || c.y === null ? '' : `k-${c.x >= 0.5 ? 'hate' : 'easy'}-${c.y >= 0.5 ? 'hi' : 'lo'}`);
+
 export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: string; cx: number; cy: number } | null>(null);
@@ -30,7 +38,7 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) 
       const d = dragRef.current;
       const r = field.current?.getBoundingClientRect();
       if (d && r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-        onPlace(d.id, clamp((e.clientX - r.left) / r.width), clamp(1 - (e.clientY - r.top) / r.height));
+        onPlace(d.id, clamp(fromView((e.clientX - r.left) / r.width)), clamp(fromView(1 - (e.clientY - r.top) / r.height)));
       }
       setDrag(null);
     };
@@ -65,19 +73,23 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) 
   };
 
   const chip = (c: Card, placed: boolean) => {
-    const cls = ['chip', c.status !== 'active' ? 'settled' : '', highlightId === c.id ? 'lit' : '', drag?.id === c.id ? 'lifting' : '']
+    const cls = ['chip', placed ? region(c) : '', c.status !== 'active' ? 'settled' : '', highlightId === c.id ? 'lit' : '', drag?.id === c.id ? 'lifting' : '']
       .filter(Boolean).join(' ');
+    // The anchor slides across the chip with its position, so a chip near an edge stays inside the field.
+    const vx = placed ? toView(c.x!) : 0;
+    const vy = placed ? 1 - toView(c.y!) : 0;
     return (
       <div
         key={c.id + (flash?.[c.id] ?? '')}
         className={cls + (flash?.[c.id] ? ' flash' : '')}
-        style={placed ? { left: `${c.x! * 100}%`, top: `${(1 - c.y!) * 100}%` } : undefined}
+        style={placed ? { left: `${vx * 100}%`, top: `${vy * 100}%`, transform: `translate(${-vx * 100}%, ${-vy * 100}%)` } : undefined}
         onPointerDown={(e) => start(e, c.id)}
         onKeyDown={(e) => nudge(e, c)}
         tabIndex={onPlace ? 0 : -1}
         title={c.title}
       >
-        {c.title}
+        <i aria-hidden="true" />
+        <span>{c.title}</span>
       </div>
     );
   };
@@ -96,22 +108,25 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) 
         </div>
       )}
       <div className="matrix-frame">
-        <span className="axis y-hi">Important</span>
-        <span className="axis y-lo">Not important</span>
-        <div className="matrix" ref={field}>
-          <span className="q q-tl">Important and easy to face</span>
-          <span className="q q-tr">Important and dreaded</span>
-          <span className="q q-bl">Minor and easy</span>
-          <span className="q q-br">Minor and dreaded</span>
+        <div className="axis-y">
+          <span><b aria-hidden="true">↑ </b>Important</span>
+          <span>Less important<b aria-hidden="true"> ↓</b></span>
+        </div>
+        <div className="matrix" ref={field} style={{ '--split-x': `${SPLIT * 100}%`, '--split-y': `${(1 - SPLIT) * 100}%` } as React.CSSProperties}>
+          <div className="qa qa-tl"><span className="q">Important, and I don't mind doing it</span></div>
+          <div className="qa qa-tr"><span className="q">Important, and I hate doing it</span></div>
+          <div className="qa qa-bl"><span className="q">Less important, and I don't mind doing it</span></div>
+          <div className="qa qa-br"><span className="q">Less important, and I hate doing it</span></div>
           {placed.map((c) => chip(c, true))}
         </div>
         <div className="axis-x">
-          <span>Don't mind doing it</span>
-          <span>Dread it</span>
+          <span><span aria-hidden="true">← </span>Don't mind doing it</span>
+          <i aria-hidden="true" />
+          <span>Hate doing it<span aria-hidden="true"> →</span></span>
         </div>
       </div>
       {dragged && drag && (
-        <div className="chip ghost" style={{ left: drag.cx, top: drag.cy }}>{dragged.title}</div>
+        <div className={'chip ghost ' + region(dragged)} style={{ left: drag.cx, top: drag.cy }}><i aria-hidden="true" /><span>{dragged.title}</span></div>
       )}
     </div>
   );
