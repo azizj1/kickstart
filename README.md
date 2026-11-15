@@ -48,7 +48,8 @@ Firebase is configured, so the app asks for Google sign in. To try things withou
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Local dev server |
-| `npm test` | Unit tests (the tray rollover rules) |
+| `npx playwright install chromium` | One time per machine: downloads the headless Chromium the layout tests run in |
+| `npm test` | Unit tests in Node, plus layout tests in headless Chromium |
 | `npm run build` | Typecheck and production build into `dist/` |
 
 ## Notes
