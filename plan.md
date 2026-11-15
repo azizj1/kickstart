@@ -250,6 +250,7 @@ src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, suggest a next step, draft a handoff or a check in message, consolidate memory
 src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive, DatePicker
+src/components/*.browser.test.tsx  layout tests in headless Chromium (Vitest browser mode): long card titles stay inside the dock and the field
 firestore.rules           security rules
 .github/workflows/deploy.yml   build and deploy to GitHub Pages
 ```

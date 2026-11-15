@@ -213,7 +213,7 @@ main { flex: 1; padding: 32px 28px; min-height: 0; }
 .matrix-wrap.with-dock { grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
 .dock { display: flex; flex-direction: column; gap: 8px; }
 .dock-title { font-weight: 700; }
-.dock .chip { position: static; transform: none; max-width: none; }
+.dock .chip { position: static; transform: none; width: auto; max-width: 100%; }
 
 /* Gutter with the importance labels on the left, the field, then the dread labels underneath. */
 .matrix-frame { display: grid; grid-template-columns: 104px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 8px; }
