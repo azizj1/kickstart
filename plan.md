@@ -72,7 +72,7 @@ Additional plan behavior:
 
 ### 2.3 During the day
 
-* **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing or skipping brings up the next. A progress count ("3 of 9") shows momentum without showing the pile.
+* **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing it, or setting it aside with Not today or Drop it, brings up the next. To work on a different step, open it from the plan list. A progress count ("3 of 9") shows momentum without showing the pile.
 * The full list, the matrix, and the chat are in side panels, one click away.
 * **Any step can be opened from the plan list.** Clicking a step shows its action on the stage (including finished and handed off steps, read only, with reopen), with a link back to the current step. Acting on an opened step is allowed: it is how he works out of order.
 * While Claude builds the plan, a full screen loading indicator is shown.

@@ -268,7 +268,6 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);
-  const skip = useApp((s) => s.skipStep);
   const defer = useApp((s) => s.deferStep);
   const editText = useApp((s) => s.editStepText);
   const running = useApp((s) => timerRunning(s, card.id));
@@ -328,7 +327,6 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
         <div className="stage-foot">
           {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => finish(card.id, 'done')}>Mark done</button>}
           {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => next(card.id)}>Done, next step</button>}
-          <button className="link onink" onClick={() => skip(card.id)}>Skip for now</button>
           {!verdictOnly && <button className="link onink" onClick={() => defer(card.id)}>Not today</button>}
           {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
         </div>

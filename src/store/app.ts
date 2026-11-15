@@ -107,7 +107,6 @@ interface State {
   buildPlan(): Promise<void>;
   finishStep(cardId: string, status: 'done' | 'fired' | 'dropped'): void;
   reopenCard(cardId: string): void;
-  skipStep(cardId: string): void;
   deferStep(cardId: string): void;
   editStepText(cardId: string, text: string): void;
   acceptChallenge(cardId: string): void;
@@ -718,15 +717,6 @@ export const useApp = create<State>((set, get) => {
       if (c) putCards([{ ...c, status: 'active' }]);
       patchStep(cardId, { deferred: false });
       set({ peekId: cardId });
-    },
-
-    skipStep(cardId) {
-      putPlan((p) => {
-        const step = p.steps.find((s) => s.cardId === cardId);
-        return step ? { ...p, steps: [...p.steps.filter((s) => s.cardId !== cardId), step] } : p;
-      });
-      if (get().timer?.cardId === cardId) set({ timer: null });
-      set({ peekId: null });
     },
 
     deferStep: (cardId) => {
