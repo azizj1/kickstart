@@ -89,8 +89,8 @@ describe('the ready count before the 5 minute timer', () => {
     await useApp.getState().init(memoryBackend([boardCard({ id: 'a' })], plannedDay(['a'])), null);
     useApp.getState().stepShown('a');
 
-    // when he chooses not today
-    useApp.getState().deferStep('a');
+    // when he moves it to tomorrow
+    useApp.getState().moveToDay('a', '2026-11-13');
 
     // then no timer runs
     expect(useApp.getState().timer).toBeNull();

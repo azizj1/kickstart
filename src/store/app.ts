@@ -107,7 +107,7 @@ interface State {
   buildPlan(): Promise<void>;
   finishStep(cardId: string, status: 'done' | 'fired' | 'dropped'): void;
   reopenCard(cardId: string): void;
-  deferStep(cardId: string): void;
+  moveToDay(cardId: string, day: Day): void;
   editStepText(cardId: string, text: string): void;
   acceptChallenge(cardId: string): void;
   dismissChallenge(cardId: string): void;
@@ -152,10 +152,10 @@ export const upcomingCards = (s: Pick<State, 'cards'>): Card[] =>
     .filter((c) => c.status === 'sleeping')
     .sort((a, b) => (a.wakeDay ?? '').localeCompare(b.wakeDay ?? '') || a.createdAt - b.createdAt);
 
-/** A step still needs the user when its card is active and he has not deferred it. */
+/** A step still needs the user while its card is active. */
 export const stepOpen = (step: PlanStep, cards: Card[]): boolean => {
   const c = cards.find((x) => x.id === step.cardId);
-  return !!c && c.status === 'active' && !step.deferred;
+  return !!c && c.status === 'active';
 };
 
 export const currentStep = (s: Pick<State, 'day' | 'cards'>): PlanStep | null =>
@@ -659,7 +659,7 @@ export const useApp = create<State>((set, get) => {
 
     upcomingMove(id, day) {
       const c = card(id);
-      if (c?.status === 'sleeping' && day > get().today) putCards([{ ...c, wakeDay: day }]);
+      if (c?.status === 'sleeping' && day > get().today) putCards([{ ...c, wakeDay: day, moves: (c.moves ?? 0) + 1 }]);
     },
 
     upcomingBringToday(id) {
@@ -715,12 +715,15 @@ export const useApp = create<State>((set, get) => {
     reopenCard(cardId) {
       const c = card(cardId);
       if (c) putCards([{ ...c, status: 'active' }]);
-      patchStep(cardId, { deferred: false });
       set({ peekId: cardId });
     },
 
-    deferStep: (cardId) => {
-      patchStep(cardId, { deferred: true });
+    moveToDay(cardId, day) {
+      const c = card(cardId);
+      if (c?.status !== 'active' || day <= get().today) return;
+      // The card sleeps until that day, then wakes into the tray (rollover rule 3).
+      putCards([{ ...c, status: 'sleeping', wakeDay: day, moves: (c.moves ?? 0) + 1 }]);
+      putPlan((p) => ({ ...p, steps: p.steps.filter((s) => s.cardId !== cardId) }));
       if (get().timer?.cardId === cardId) set({ timer: null });
       set({ peekId: null });
     },

@@ -41,6 +41,7 @@ export interface Card {
   expiringFrom?: CardStatus; // what it was before it entered the tray
   wakeDay?: Day;
   parentId?: string;
+  moves?: number; // how many times he moved this to a later day
   generation: number; // how many times this task has been rewritten to keep it
   revisions?: Revision[]; // earlier text of this same card, oldest first
   startedAt?: number;
@@ -84,7 +85,6 @@ export interface PlanStep {
   recipient?: string;
   why: string;
   verdict?: Verdict;
-  deferred?: boolean; // he chose to let this one wait; the focus view passes over it
 }
 
 export interface Challenge {

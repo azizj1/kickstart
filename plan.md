@@ -72,7 +72,7 @@ Additional plan behavior:
 
 ### 2.3 During the day
 
-* **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing it, or setting it aside with Not today or Drop it, brings up the next. To work on a different step, open it from the plan list. A progress count ("3 of 9") shows momentum without showing the pile.
+* **Focus view.** The screen shows ONE step: the current one, large, with its single action button. Finishing it, moving it with Do different day, or Drop it brings up the next. Do different day opens the date picker (Tomorrow first, any later day allowed); the card sleeps until that day and leaves today's plan. Claude's "Let it wait" verdict opens the same picker. To work on a different step, open it from the plan list. A progress count ("3 of 9") shows momentum without showing the pile.
 * The full list, the matrix, and the chat are in side panels, one click away.
 * **Any step can be opened from the plan list.** Clicking a step shows its action on the stage (including finished and handed off steps, read only, with reopen), with a link back to the current step. Acting on an opened step is allowed: it is how he works out of order.
 * While Claude builds the plan, a full screen loading indicator is shown.
@@ -129,7 +129,7 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 
 **Any card in the tray** (handed off or not, including due follow ups and "Did they respond?" cards) can be turned into a new task, for when the old one is finished and has left new work behind. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. The old card is marked done, recorded as "Done, turned into a new task", with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged. "Done, next step" in the focus view (section 2.3) is the same move on the same day, and carries the rewrite count the same way.
 
-**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. It is given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole.
+**Lineage:** a rewritten card remembers which card it descends from and how many times it has been rewritten. It is given to Claude, so the plan can say "this is your third rewrite of the same thing, hand it off or drop it." Without it, rewriting is a loophole. A card also counts how many times it was moved to a later day (Do different day, or a new date on the Upcoming page), and Claude gets the same push to hand it off or drop it.
 
 **Card history:** every earlier version of a card's text stays recoverable, so a detail written on the first version (a phone number, a name) survives a smaller rewrite.
 
@@ -148,9 +148,9 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
     * "Just remind me": the card sleeps and appears in the tray on the chosen date as a follow up.
 * Ignore it: it archives like the rest.
 
-**A next step saved for a later day** (section 2.3) wakes into the tray on that day. It is a task with "Add to today" at any age: the same card goes on today's board unchanged. Done, drop, keep smaller, hand off, and turn into a new task are there too. Ignored, it archives like the rest.
+**A next step saved for a later day, or a step moved with Do different day** (section 2.3), wakes into the tray on that day. It is a task with "Add to today" at any age: the same card goes on today's board unchanged. Done, drop, keep smaller, hand off, and turn into a new task are there too. Ignored, it archives like the rest.
 
-Sleeping cards are the only future dated items in the app. They hold follow ups and next steps saved for a later day.
+Sleeping cards are the only future dated items in the app. They hold follow ups, next steps saved for a later day, and steps moved to a later day.
 
 **The Upcoming page** lists every sleeping card, grouped by the day it wakes, soonest first. Each row shows the title, whether it is a next step, a follow up, or a check for a reply, who it is handed to, and its History. Exits:
 * A date control moves the wake day to any later day.
@@ -317,3 +317,4 @@ Details are in README.md.
 | 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. |
 | 23 | Upcoming page | Sleeping cards are listed on their own tab, where he can move the day, bring one to today, or drop it. The chat agent does not see them. |
 | 24 | Visual theme | Morning paper (section 6.3). Matrix labels straight across, descriptive corners, larger important and hated corner drawn without changing stored positions. Themed date picker replaces native date inputs. |
+| 25 | Do different day | Setting a step aside means picking the day it comes back (Tomorrow first). The card sleeps until then, shows on Upcoming, and wakes into the tray where it can be kept as is. Each move is counted and shown to Claude. Steps have no waiting state. |

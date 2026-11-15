@@ -268,13 +268,18 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);
-  const defer = useApp((s) => s.deferStep);
+  const moveToDay = useApp((s) => s.moveToDay);
+  const today = useApp((s) => s.today);
   const editText = useApp((s) => s.editStepText);
   const running = useApp((s) => timerRunning(s, card.id));
   const draftRef = useRef<HTMLTextAreaElement>(null);
 
   const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
   const verdictOnly = step.actionType === 'none';
+  const tomorrow = addDays(today, 1);
+  const otherDay = (label: string, className: string) => (
+    <DatePicker value="" min={tomorrow} today={today} onChange={(d) => moveToDay(card.id, d)} label={label} ariaLabel="Pick the day to do this" className={className} icon={false} />
+  );
 
   return (
     <>
@@ -322,7 +327,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
           <div className="row">
             {!running && (step.verdict === 'drop'
               ? <button className="btn hot big" onClick={() => finish(card.id, 'dropped')}>Drop it</button>
-              : <button className="btn hot big" onClick={() => defer(card.id)}>Let it wait</button>)}
+              : otherDay('Let it wait', 'btn hot big'))}
             <StepTimer step={step} card={card} solo={running} />
           </div>
         </div>
@@ -332,7 +337,7 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
         <div className="stage-foot">
           {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => finish(card.id, 'done')}>Mark done</button>}
           {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => next(card.id)}>Done, next step</button>}
-          {!verdictOnly && <button className="link onink" onClick={() => defer(card.id)}>Not today</button>}
+          {!verdictOnly && otherDay('Do different day', 'link onink')}
           {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
         </div>
       )}
@@ -383,19 +388,17 @@ function AllClear() {
   const board = boardCards({ cards, today });
   const done = board.filter((c) => c.status === 'done').length;
   const fired = board.filter((c) => c.status === 'fired').length;
-  const waiting = day.plan!.steps.filter((s) => s.deferred && cards.find((c) => c.id === s.cardId)?.status === 'active').length;
   const mins = day.firstStartAt && day.plan ? Math.max(0, Math.round((day.firstStartAt - day.plan.generatedAt) / 60000)) : null;
   return (
     <section className="stage clear">
       <p className="clear-eyebrow">All clear</p>
       <h1 className="stage-title">You got through everything you didn't want to do.</h1>
       <p className="clear-kicker">
-        {waiting ? 'The rest is waiting on other people. ' : ''}The rest of the day is yours. Go have fun.
+        The rest of the day is yours. Go have fun.
       </p>
       <ul className="clear-stats">
         <li><b>{done}</b> done</li>
         <li><b>{fired}</b> handed off</li>
-        {waiting > 0 && <li><b>{waiting}</b> waiting</li>}
         {mins !== null && <li><b>{mins < 1 ? '<1' : mins}</b> {mins === 1 ? 'minute' : 'minutes'} to get started</li>}
       </ul>
       {fired > 0 && <p className="clear-note">Handed off cards come back in the tray next time, so you can check they landed.</p>}
@@ -409,7 +412,6 @@ function PlanList() {
   const cards = useApp((s) => s.cards);
   const plan = useApp((s) => s.day.plan)!;
   const flash = useApp((s) => s.flash);
-  const reopen = useApp((s) => s.reopenCard);
   const accept = useApp((s) => s.acceptChallenge);
   const dismiss = useApp((s) => s.dismissChallenge);
   const addCard = useApp((s) => s.addCardToPlan);
@@ -447,16 +449,15 @@ function PlanList() {
         {plan.steps.map((st) => {
           const c = cards.find((x) => x.id === st.cardId);
           if (!c) return null;
-          const state = c.status === 'done' ? 'done' : c.status === 'fired' ? 'fired' : c.status === 'dropped' ? 'dropped' : st.deferred ? 'waiting' : 'open';
+          const state = c.status === 'done' ? 'done' : c.status === 'fired' ? 'fired' : c.status === 'dropped' ? 'dropped' : 'open';
           return (
             <li key={st.cardId + (flash[st.cardId] ?? '')} className={`${state}${nowId === st.cardId ? ' now' : ''}${shownId === st.cardId ? ' shown' : ''}${flash[st.cardId] ? ' flash' : ''}`}>
               <button className="plan-row" onClick={() => setPeek(st.cardId === nowId ? null : st.cardId)} aria-current={shownId === st.cardId}>
                 <span className="plan-title">{c.title}</span>
                 <span className="plan-meta">
-                  {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'waiting' ? 'Waiting' : state === 'done' ? 'Done' : 'Dropped'}
+                  {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'done' ? 'Done' : 'Dropped'}
                 </span>
               </button>
-              {state === 'waiting' && <button className="link plan-reopen" onClick={() => reopen(c.id)}>Bring back</button>}
               <CardHistory card={c} />
             </li>
           );

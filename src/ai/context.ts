@@ -29,6 +29,7 @@ export function describeCard(c: Card, settings: Settings, lineage: Card[] = []):
   parts.push(`status: ${c.status}`);
   if (c.kind !== 'task') parts.push(c.kind === 'followup' ? 'this is a follow up on an earlier handoff' : 'checking whether they responded');
   if (c.generation > 0) parts.push(`rewritten ${c.generation} time${c.generation === 1 ? '' : 's'} to keep it alive`);
+  if (c.moves) parts.push(`moved to a later day ${c.moves} time${c.moves === 1 ? '' : 's'}`);
   if (c.note) parts.push(`note: ${c.note}`);
   const earlier = cardHistory(c, lineage, settings.roster).slice(0, 3);
   if (earlier.length) parts.push(`earlier text, newest first: ${earlier.map((v) => JSON.stringify(clip(v.title))).join('; ')}`);
@@ -61,7 +62,6 @@ export function describeContext(ctx: Ctx): string {
         `${i + 1}. card ${st.cardId} | group ${st.group} | action ${st.actionType}` +
           (st.recipient ? ` to ${st.recipient}` : '') +
           (st.verdict ? ` | verdict ${st.verdict}` : '') +
-          (st.deferred ? ' | deferred by the user' : '') +
           `\n   why: ${st.why}\n   action text: ${JSON.stringify(st.actionText)}`,
       );
     });

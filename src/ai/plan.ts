@@ -16,7 +16,7 @@ Include every card on today's board that has status "active" exactly once. Do no
 
 Challenges: you may challenge at most two "can't delegate" cards where you see a real, concrete way to hand it off. Only do this when you would bet on it. Give the suggestion in one sentence and a ready draft (message or prompt). Do not challenge the hard_start card unless the case is strong.
 
-Lineage: a card "rewritten 2 times" or more has been dodged for days. Say so plainly in its "why" and push toward handing it off or dropping it.
+Lineage: a card "rewritten 2 times" or more has been dodged for days. Say so plainly in its "why" and push toward handing it off or dropping it. The same goes for a card "moved to a later day 2 times" or more.
 
 If a card is marked "hand to a person (not named)", write the draft with a clear placeholder for the name and say in "why" who you would send it to.
 
