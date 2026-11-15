@@ -15,6 +15,7 @@ const REASON: Record<RevisionReason, string> = {
   edit: 'Edited',
   chat: 'Rewritten by Claude',
   followUp: 'Set to follow up later',
+  tidy: 'Summarized by Claude',
 };
 
 /**

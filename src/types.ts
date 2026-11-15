@@ -12,14 +12,14 @@ export type CardStatus =
   | 'sleeping' // a follow up waiting for its wake day
   | 'archived';
 
-export type RevisionReason = 'edit' | 'chat' | 'followUp';
+export type RevisionReason = 'edit' | 'chat' | 'followUp' | 'tidy';
 
 /** Text a card held before an in place edit replaced it. */
 export interface Revision {
   title: string;
   note?: string;
   at: number; // when this text was replaced
-  reason: RevisionReason; // what replaced it: his own edit, the chat agent, or a follow up being scheduled
+  reason: RevisionReason; // what replaced it: his own edit, the chat agent, a follow up being scheduled, or Claude summarizing a long dump line
 }
 
 export interface Card {

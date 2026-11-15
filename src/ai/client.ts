@@ -19,7 +19,14 @@ export function claude(settings: Settings): Anthropic {
 /** Ask Claude for one structured answer by forcing a single tool call. */
 export async function structured<T>(
   settings: Settings,
-  opts: { system: string; user: string; tool: Anthropic.Messages.Tool; maxTokens?: number },
+  opts: {
+    system: string;
+    user: string;
+    tool: Anthropic.Messages.Tool;
+    maxTokens?: number;
+    model?: string; // overrides the model chosen in settings, for small calls that run often
+    effort?: 'low' | 'medium' | 'high';
+  },
 ): Promise<T> {
   // Forced tool choice ("tool" or "any") is rejected by some models, so the tool is offered with
   // automatic choice and the instructions require it. If Claude answers in text anyway, ask once more.
@@ -28,11 +35,12 @@ export async function structured<T>(
   const messages: Anthropic.Messages.MessageParam[] = [{ role: 'user', content: opts.user }];
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await client.messages.create({
-      model: settings.model,
+      model: opts.model ?? settings.model,
       max_tokens: opts.maxTokens ?? 4000,
       system,
       messages,
       tools: [opts.tool],
+      ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
     });
     const block = res.content.find((b) => b.type === 'tool_use');
     if (block && block.type === 'tool_use') return block.input as T;

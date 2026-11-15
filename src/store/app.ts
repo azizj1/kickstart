@@ -9,8 +9,7 @@ import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { fallbackStep, generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
-import { splitContext } from '../lib/cardContext';
-import { consolidateLearnings, draftHandoff, LEARNING_CAP } from '../ai/small';
+import { consolidateLearnings, draftHandoff, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -73,6 +72,7 @@ interface State {
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
   drafting: string | null; // a card whose handoff draft Claude is writing
+  tidying: string[]; // cards whose dump line Claude is splitting into a title and context
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
   setScreen(s: Screen): void;
@@ -333,16 +333,15 @@ export const useApp = create<State>((set, get) => {
     line: string,
     opts: { card?: Partial<Card>; step?: Partial<PlanStep>; when?: When; flash?: boolean } = {},
   ): Card | null => {
-    const { title, context } = splitContext(line);
+    const title = line.trim();
     if (!title) return null;
     const s = get();
     const now = Date.now();
     const when = opts.when ?? 'now';
     const sleeps = when !== 'now' && when !== 'later' && when > s.today;
-    const carried = context ?? old.context;
     const next = makeCard(s.today, title, {
       parentId: old.id, generation: old.generation, x: old.x, y: old.y, target: 'none',
-      ...(carried ? { context: carried } : {}),
+      ...(old.context ? { context: old.context } : {}),
       ...opts.card,
       ...(sleeps ? { status: 'sleeping' as const, wakeDay: when } : {}),
     });
@@ -501,6 +500,7 @@ export const useApp = create<State>((set, get) => {
     peekId: null,
     continuing: null,
     drafting: null,
+    tidying: [],
 
     async init(backend, user) {
       const today = todayNow();
@@ -553,10 +553,23 @@ export const useApp = create<State>((set, get) => {
     addCards(titles) {
       const today = get().today;
       const base = Date.now();
-      putCards(titles.filter((t) => t.trim()).map((t, i) => {
-        const { title, context } = splitContext(t);
-        return { ...makeCard(today, title, context ? { context } : {}), createdAt: base + i };
-      }));
+      const added = titles.map((t) => t.trim()).filter(Boolean).map((t, i) => ({ ...makeCard(today, t), createdAt: base + i }));
+      putCards(added);
+      // Long lines get a short title and their background moved to the context. Without a key, or when
+      // the call fails, the card keeps its text as typed.
+      if (!get().settings.apiKey.trim()) return;
+      for (const c of added.filter((x) => needsTidy(x.title))) {
+        set({ tidying: [...get().tidying, c.id] });
+        tidyCard(get().settings, c.title)
+          .then(({ title, context }) => {
+            const now = card(c.id);
+            if (!now || now.title !== c.title || !title) return;
+            const merged = [now.context, context].filter(Boolean).join('\n');
+            putCards([keepRevision(now, { ...now, title, context: merged || undefined }, 'tidy', Date.now())]);
+          })
+          .catch(() => {})
+          .finally(() => set({ tidying: get().tidying.filter((id) => id !== c.id) }));
+      }
     },
 
     patchCard(id, patch) {
@@ -751,9 +764,9 @@ export const useApp = create<State>((set, get) => {
       putPlan((p) => ({ ...p, challenges: p.challenges.map((x) => (x.cardId === cardId ? { ...x, dismissed: true } : x)) })),
 
     async addCardToPlan(line) {
-      const { title, context } = splitContext(line);
+      const title = line.trim();
       if (!title) return;
-      const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none', ...(context ? { context } : {}) });
+      const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none' });
       putCards([c], true);
       putPlan((p) => ({ ...p, steps: [...p.steps, fallbackStep(c)] }));
       await get().sendChat(

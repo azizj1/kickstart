@@ -97,17 +97,6 @@ describe('done, next step', () => {
       });
     });
 
-    it('takes a trailing parenthetical as the new card context', async () => {
-      // given he pressed done, next step
-      app().startContinue('a');
-
-      // when the next step ends in a parenthetical
-      await app().continueCard('a', 'Send the draft to Lee (Lee signs off on reviews)');
-
-      // then the title is short and the parenthetical is the context
-      expect(cardTitled('Send the draft to Lee').context).toBe('Lee signs off on reviews');
-    });
-
     it('leaves the card done and adds nothing when there is no next step', () => {
       // given he pressed done, next step
       app().startContinue('a');

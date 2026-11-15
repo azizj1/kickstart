@@ -7,7 +7,6 @@ import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
 import { canKeepAsIs, isScheduledStep } from '../lib/rollover';
-import { splitContext } from '../lib/cardContext';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -134,19 +133,30 @@ export function RitualClockDriver() {
 
 /* ---------- Step: write them down ---------- */
 
+const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
+
 function DumpStep({ board }: { board: Card[] }) {
   const addCards = useApp((s) => s.addCards);
   const removeCard = useApp((s) => s.removeCard);
   const patchCard = useApp((s) => s.patchCard);
   const startClock = useApp((s) => s.startRitualClock);
+  const tidying = useApp((s) => s.tidying);
   const [text, setText] = useState('');
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
 
-  const add = (raw: string) => {
-    const titles = raw.split('\n').map((t) => t.trim()).filter(Boolean);
-    if (titles.length) addCards(titles);
+  const add = () => {
+    if (text.trim()) addCards([text]);
     setText('');
+    input.current?.focus();
   };
+
+  // The box grows with what he types, up to a cap, then scrolls.
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  }, [text]);
 
   // Anything still sitting in the box when he leaves this step counts as a task,
   // so a title typed without pressing Enter is never lost.
@@ -163,40 +173,56 @@ function DumpStep({ board }: { board: Card[] }) {
   return (
     <div className="dump">
       <h1>What do you NOT want to do today?</h1>
-      <p className="lede">Things you should do and don't want to. Titles only, one per line. Press Enter after each. End a line with (some background) to tell Claude more without it landing in the title.</p>
-      <input
-        ref={input}
-        autoFocus
-        className="dump-input"
-        placeholder="Reply to the reorg thread"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          startClock();
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && add(text)}
-        onPaste={(e) => {
-          const pasted = e.clipboardData.getData('text');
-          if (pasted.includes('\n')) {
-            e.preventDefault();
-            add(text + pasted);
-          }
-        }}
-      />
+      <p className="lede">Things you should do and don't want to. One task at a time, with as much background as you like. Claude turns a long one into a short title and keeps the rest as context.</p>
+      <div className="dump-box">
+        <textarea
+          ref={input}
+          autoFocus
+          rows={1}
+          className="dump-input"
+          placeholder="Reply to the reorg thread"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            startClock();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <div className="dump-actions">
+          <span className="hint">Enter for a new line. {MOD_KEY}+Enter to add.</span>
+          <button className="btn" disabled={!text.trim()} onClick={add}>Add</button>
+        </div>
+      </div>
       <ul className="dump-list">
-        {board.filter((c) => c.status === 'active').map((c) => (
+        {board.filter((c) => c.status === 'active').map((c) => tidying.includes(c.id) ? (
+          <li key={c.id} className="tidying" aria-busy="true">
+            <span className="spinner" aria-hidden="true" />
+            <div className="dump-row">
+              <span className="dump-raw">{c.title}</span>
+              <span className="dump-context">Claude is writing a short title and moving the details into context</span>
+            </div>
+          </li>
+        ) : (
           <li key={c.id}>
-            <input
-              defaultValue={c.title}
-              onBlur={(e) => {
-                const { title, context } = splitContext(e.target.value);
-                if (!title || (title === c.title && !context)) return;
-                patchCard(c.id, context ? { title, context } : { title });
-                e.target.value = title;
-              }}
-              aria-label="Task title"
-            />
-            {c.context && <span className="dump-context">{c.context}</span>}
+            <div className="dump-row">
+              <textarea
+                key={c.title}
+                rows={1}
+                className="dump-title"
+                defaultValue={c.title}
+                onBlur={(e) => {
+                  const title = e.target.value.trim();
+                  if (title && title !== c.title) patchCard(c.id, { title });
+                }}
+                aria-label="Task title"
+              />
+              {c.context && <span className="dump-context">{c.context}</span>}
+            </div>
             {c.generation > 0 && <span className="tag">smaller rewrite</span>}
             {c.kind !== 'task' && <span className="tag">follow up</span>}
             <button className="x" onClick={() => removeCard(c.id)} aria-label={`Remove ${c.title}`}>Remove</button>
@@ -211,13 +237,14 @@ function DumpStep({ board }: { board: Card[] }) {
 
 function MatrixStep({ board }: { board: Card[] }) {
   const patchCard = useApp((s) => s.patchCard);
+  const tidying = useApp((s) => s.tidying);
   return (
     <div className="matrix-step">
       <div className="step-head">
         <h1>How much do you hate doing it, and how much does it matter?</h1>
         <p className="lede">Drag each card onto the board. Go with your gut; a few seconds per card.</p>
       </div>
-      <Matrix cards={board.filter((c) => c.status === 'active')} onPlace={(id, x, y) => patchCard(id, { x, y })} showDock />
+      <Matrix cards={board.filter((c) => c.status === 'active')} onPlace={(id, x, y) => patchCard(id, { x, y })} showDock busyIds={tidying} />
     </div>
   );
 }
@@ -247,6 +274,7 @@ function DelegateStep({ board }: { board: Card[] }) {
 function DelegateRow({ card, onHover }: { card: Card; onHover: (id: string | null) => void }) {
   const setDelegation = useApp((s) => s.setDelegation);
   const patchCard = useApp((s) => s.patchCard);
+  const tidying = useApp((s) => s.tidying.includes(card.id));
   const delegatable = card.target !== null && card.target !== 'none';
   return (
     <div className={'drow' + (card.target === null ? ' todo' : '')} onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)}>
@@ -259,11 +287,14 @@ function DelegateRow({ card, onHover }: { card: Card; onHover: (id: string | nul
         ))}
       </div>
       {card.target === 'person' && <PersonPicker value={card.personId} onPick={(id) => setDelegation(card.id, 'person', id)} />}
-      <input
-        key={card.context ?? ''}
+      <textarea
+        key={(card.context ?? '') + tidying}
+        rows={Math.min(6, Math.max(1, Math.ceil((card.context ?? '').length / 90)))}
         className="drow-context"
-        placeholder="Context for Claude (optional)"
+        disabled={tidying}
+        placeholder={tidying ? 'Claude is summarizing this card into a title and context' : 'Context for Claude (optional)'}
         aria-label={`Context for Claude about ${card.title}`}
+        aria-busy={tidying}
         defaultValue={card.context ?? ''}
         onBlur={(e) => e.target.value.trim() !== (card.context ?? '') && patchCard(card.id, { context: e.target.value.trim() || undefined })}
       />

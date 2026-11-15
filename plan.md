@@ -19,7 +19,11 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
 ### 2.1 Morning ritual (five steps, in this order)
 
 1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4). Skipped when the tray is empty.
-2. **Dump.** Type new task titles fast, one per line, no details yet. Text still in the box when he leaves the step counts as a task, so a title typed without pressing Enter is not lost. A parenthetical that ends a line is background for Claude: the app moves it into the card's context and keeps the title short. "Check if everyone filed their GRAD (GRAD is our calibration process)" becomes the title "Check if everyone filed their GRAD" with that context. Parentheses elsewhere in the line stay in the title.
+2. **Dump.** Type one task at a time, with as much background as he likes, into a box that grows with the text (up to about 260px, then it scrolls). Enter makes a new line; Cmd+Enter (Ctrl+Enter off a Mac) or the Add button adds the card. The Add button is the way on a phone. Text still in the box when he leaves the step counts as a task, so nothing typed is lost.
+   * **Tidying.** A line of 20 or more words, or one with parentheses or brackets, goes to Claude Haiku 5.5 (`tidyCard` in `src/ai/small.ts`, low effort, sent only about me, the roster, and learnings). It returns a short title starting with a verb, and context written as plain sentences that make sense alone, combining facts from inside and outside the brackets: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." A shorter plain line is kept exactly as typed, with no call.
+   * While Claude works, the card shows a spinner and "Claude is writing a short title and moving the details into context" in the dump list, "Claude is summarizing this card" on the matrix, and a disabled context field in the delegation step. The working state lives in memory only; a reload leaves the card as typed.
+   * The typed line is kept in the card's history ("Summarized by Claude"). If he retitles the card before Claude answers, his title stands and the answer is dropped. Without an API key, or when the call fails, the card keeps its text as typed.
+   * Cost: one Haiku call of roughly 1,500 tokens in and 200 out per long card, about $0.0003.
 3. **Matrix.** Drag every card onto ONE 2x2 matrix.
    * X axis: aversion, how much he does not want to do it (left is low, right is high).
    * Y axis: importance (bottom is low, top is high).
@@ -33,7 +37,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    * Personal AI
    * Can't delegate
    Anything but Can't delegate opens a one line "How?" field and a confidence choice: low, medium, high. Can't delegate skips both.
-   Every card also has an optional "Context for Claude" line, filled from the dump parenthetical and editable here.
+   Every card also has an optional "Context for Claude" field, filled by tidying at dump and editable here.
 5. **Press the plan button.** Claude builds the plan.
 
 A **ritual clock** is shown at the top of the ritual. It starts on the first keystroke or card move of the morning, counts up against the 5m budget (it turns red past it), and stops when the first plan is built. The final time is shown beside the plan.
@@ -194,6 +198,7 @@ The **Archive** is its own page in the top navigation, not part of settings: eve
 | LLM | Claude only, called directly from the browser | Quality matters; Gemini through Firebase AI Logic was considered and rejected |
 | API key | Nanya's own Claude API key, stored in his Firestore user document, entered once in settings | No server to hold a secret. A Cloud Function proxy was rejected: it needs the paid plan and is no longer static |
 | Default model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), changeable in settings | |
+| Tidy model | Claude Haiku 5.5 (`claude-haiku-5-5`), fixed | Runs once per long dump line, so it is the cheap one; splitting a line is easy work |
 | Structured answers | A single tool offered with automatic tool choice, plus an instruction to call it and one retry | Forced tool choice (`tool` or `any`) is rejected by the current models with a 400 error |
 | Screens | Laptop first; usable on a phone but not tuned for it | |
 | Local mode | When Firebase config is not filled in, or the URL has `?local`, the app runs against browser local storage with no sign in | Lets the app be tried and tested before any setup |
@@ -307,7 +312,7 @@ Details are in README.md.
 | 18 | Keep as is | A tray card written less than 15 hours ago can go back on today's board unchanged. |
 | 19 | Pointing the chat at a card | Highlighting text on a card opens a small box that sends a chat message with the card and the highlighted text attached. |
 | 20 | Timer start | Going to an open step starts the 5 minutes on its own after a 10 second count; clicking during the count holds it off. |
-| 21 | Context for Claude | Each card has an optional context field, typed as a trailing parenthetical at dump or edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
+| 21 | Context for Claude | Each card has an optional context field, written by Claude when it tidies a long dump line, and edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. |
 | 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. |
 | 23 | Upcoming page | Sleeping cards are listed on their own tab, where he can move the day, bring one to today, or drop it. The chat agent does not see them. |
 | 24 | Visual theme | Morning paper (section 6.3). Matrix labels straight across, descriptive corners, larger important and hated corner drawn without changing stored positions. Themed date picker replaces native date inputs. |

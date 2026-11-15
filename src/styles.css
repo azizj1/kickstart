@@ -199,10 +199,21 @@ main { flex: 1; padding: 32px 28px; min-height: 0; }
   border-width: 1.5px !important; border-color: var(--ink) !important; border-radius: var(--r-lg) !important;
 }
 .dump-list { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; }
-.dump-list li { display: flex; align-items: center; gap: 10px; }
-.dump-list li input { border-color: transparent; background: var(--surface); }
-.dump-list li input:hover, .dump-list li input:focus { border-color: var(--line-strong); }
-.dump-context { color: var(--muted); font-size: 0.88rem; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dump-input { display: block; width: 100%; resize: none; overflow-y: auto; max-height: 260px; }
+.dump-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 8px; }
+.dump-actions .hint { color: var(--muted); font-size: 0.85rem; }
+.dump-list li { display: flex; align-items: flex-start; gap: 10px; }
+.dump-row { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dump-title { field-sizing: content; resize: none; max-height: 200px; border-color: transparent !important; background: var(--surface); }
+.dump-title:hover, .dump-title:focus { border-color: var(--line-strong) !important; }
+.dump-context { color: var(--muted); font-size: 0.88rem; padding: 0 12px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dump-list li.tidying { padding: 10px 12px; background: var(--sunk); border-radius: var(--r-lg, 12px); cursor: progress; }
+.dump-list li.tidying .dump-context { padding: 0; font-style: italic; }
+.dump-raw { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.spinner { flex: none; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--ink); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.drow-context:disabled { cursor: progress; background: var(--sunk); }
+.chip.tidying { opacity: 0.6; cursor: progress; }
 .tag { background: var(--sunk); color: var(--ink-2); border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 0.88rem; padding: 6px 8px; border-radius: 8px; }
 .x:hover, .x:focus-visible { color: var(--danger); background: var(--danger-soft); }

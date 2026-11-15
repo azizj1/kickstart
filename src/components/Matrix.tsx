@@ -9,6 +9,8 @@ interface Props {
   flash?: Record<string, number>;
   /** Unplaced cards wait in a dock beside the field (only shown when draggable). */
   showDock?: boolean;
+  /** Cards Claude is still summarizing; they show a working label until their short title lands. */
+  busyIds?: string[];
 }
 
 const clamp = (n: number) => Math.min(0.96, Math.max(0.04, n));
@@ -25,7 +27,7 @@ const fromView = (p: number) => (p < SPLIT ? p * (0.5 / SPLIT) : 0.5 + (p - SPLI
 /** Which region a placed card sits in, for its color dot. */
 const region = (c: Card) => (c.x === null || c.y === null ? '' : `k-${c.x >= 0.5 ? 'hate' : 'easy'}-${c.y >= 0.5 ? 'hi' : 'lo'}`);
 
-export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) {
+export function Matrix({ cards, onPlace, highlightId, flash, showDock, busyIds }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: string; cx: number; cy: number } | null>(null);
   const dragRef = useRef(drag);
@@ -73,7 +75,7 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) 
   };
 
   const chip = (c: Card, placed: boolean) => {
-    const cls = ['chip', placed ? region(c) : '', c.status !== 'active' ? 'settled' : '', highlightId === c.id ? 'lit' : '', drag?.id === c.id ? 'lifting' : '']
+    const cls = ['chip', placed ? region(c) : '', c.status !== 'active' ? 'settled' : '', highlightId === c.id ? 'lit' : '', drag?.id === c.id ? 'lifting' : '', busyIds?.includes(c.id) ? 'tidying' : '']
       .filter(Boolean).join(' ');
     // The anchor slides across the chip with its position, so a chip near an edge stays inside the field.
     const vx = placed ? toView(c.x!) : 0;
@@ -89,7 +91,7 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock }: Props) 
         title={c.title}
       >
         <i aria-hidden="true" />
-        <span>{c.title}</span>
+        <span>{busyIds?.includes(c.id) ? 'Claude is summarizing this card' : c.title}</span>
       </div>
     );
   };

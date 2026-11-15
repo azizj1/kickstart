@@ -52,6 +52,48 @@ export async function draftHandoff(ctx: Ctx, card: Card): Promise<string> {
   return r.text.trim();
 }
 
+/** The model for tidying dump lines: it runs once per long card, so it is the small, cheap one. */
+export const TIDY_MODEL = 'claude-haiku-5-5';
+const TIDY_MIN_WORDS = 20;
+
+/** A dump line gets tidied when it is long or carries bracketed background. Short plain lines keep his words. */
+export function needsTidy(line: string): boolean {
+  return /[([]/.test(line) || line.trim().split(/\s+/).length >= TIDY_MIN_WORDS;
+}
+
+/**
+ * Splits a long dump line into a short title and self contained context for Claude.
+ * Only what helps with names and terms is sent: about me, the roster, and learnings.
+ */
+export async function tidyCard(settings: Settings, line: string): Promise<{ title: string; context: string }> {
+  const about = [
+    '## About the user', settings.aboutMe.trim() || '(nothing written)',
+    '', '## People they work with', settings.roster.map((p) => `- ${p.name}: ${p.role || 'role unknown'}`).join('\n') || '(none)',
+    '', '## Known facts', settings.learnings.map((l) => `- ${l.text}`).join('\n') || '(none)',
+  ].join('\n');
+  const r = await structured<{ title: string; context: string }>(settings, {
+    model: TIDY_MODEL,
+    effort: 'low',
+    system: `${PRODUCT}
+
+The user typed one task line in a hurry, often with background crammed into parentheses or brackets. Split it into:
+- title: the task itself as one short line, at most 12 words, starting with a verb. Keep the user's own words where they fit. No parentheses.
+- context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.`,
+    user: `${about}\n\nThe line:\n${line}`,
+    tool: {
+      name: 'tidy_card',
+      description: 'The short title and the context for Claude.',
+      input_schema: {
+        type: 'object' as const,
+        properties: { title: { type: 'string' }, context: { type: 'string' } },
+        required: ['title', 'context'],
+      },
+    },
+    maxTokens: 2000,
+  });
+  return { title: r.title.trim(), context: r.context.trim() };
+}
+
 export const LEARNING_CAP = 30;
 
 /** When memory grows past the cap, merge it down instead of letting it grow forever. */
