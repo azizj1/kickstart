@@ -69,11 +69,13 @@ function Stage() {
   const stepShown = useApp((s) => s.stepShown);
   const continuing = useApp((s) => s.continuing);
   const drafting = useApp((s) => s.drafting);
+  const tidying = useApp((s) => s.tidying);
   const shownId = card?.id;
   const shownStatus = card?.status;
+  const shownTidying = !!shownId && tidying.includes(shownId);
   useEffect(() => {
     if (shownId) stepShown(shownId);
-  }, [shownId, shownStatus, continuing, drafting, stepShown]);
+  }, [shownId, shownStatus, continuing, drafting, shownTidying, stepShown]);
 
   // "Done, next step": the form holds the stage until he adds the next step or says there is none.
   const finished = continuing ? cards.find((c) => c.id === continuing) : undefined;
@@ -96,10 +98,12 @@ function Stage() {
           </button>
         )}
       </div>
-      <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '')} data-card-field="title">{card.title}</h1>
+      <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '') + (shownTidying ? ' tidying' : '')} data-card-field="title" aria-busy={shownTidying}>{card.title}</h1>
       <p className="stage-why" data-card-field="why">{step.why}</p>
       <CardHistory card={card} />
-      {drafting === card.id
+      {shownTidying
+        ? <p className="settled-state" aria-busy="true">Claude is shortening this step into a title and context</p>
+        : drafting === card.id
         ? <p className="settled-state">Claude is writing the draft</p>
         : card.status === 'active' ? <StepAction key={card.id} step={step} card={card} /> : <SettledAction step={step} card={card} />}
     </section>

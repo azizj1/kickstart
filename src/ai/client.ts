@@ -26,6 +26,7 @@ export async function structured<T>(
     maxTokens?: number;
     model?: string; // overrides the model chosen in settings, for small calls that run often
     effort?: 'low' | 'medium' | 'high';
+    signal?: AbortSignal; // aborts the request, as for a timeout
   },
 ): Promise<T> {
   // Forced tool choice ("tool" or "any") is rejected by some models, so the tool is offered with
@@ -41,7 +42,7 @@ export async function structured<T>(
       messages,
       tools: [opts.tool],
       ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
-    });
+    }, opts.signal ? { signal: opts.signal } : undefined);
     const block = res.content.find((b) => b.type === 'tool_use');
     if (block && block.type === 'tool_use') return block.input as T;
     if (res.stop_reason === 'max_tokens') break;

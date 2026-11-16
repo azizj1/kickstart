@@ -200,6 +200,76 @@ describe('done, next step', () => {
     expect(planIds()).toEqual(['a', next.id, 'b']);
   });
 
+  describe('tidying a long next step', () => {
+    const LONG = 'Email Dana the Q4 numbers (she needs them before the board call on Thursday) [use the revised forecast]';
+    const tidied = {
+      content: [{ type: 'tool_use', id: 't1', name: 'tidy_card', input: { title: 'Email Dana the Q4 numbers', context: 'Dana needs them before the board call on Thursday. Use the revised forecast.' } }],
+      stop_reason: 'tool_use',
+    } as never;
+
+    beforeEach(async () => {
+      const { backend } = memoryBackend([boardCard({ id: 'a', title: 'Outline the Q4 review' })], plannedDay(['a']), { ...emptySettings(), apiKey: 'test-key' });
+      await app().init(backend, null);
+      app().startContinue('a');
+    });
+
+    it('shows the new step as busy and holds off its count while Claude shortens it', async () => {
+      // given Claude has not answered yet
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockReturnValue(new Promise(() => {}) as never);
+
+      // when he types a long next step and the stage shows it
+      void app().continueCard('a', LONG);
+      const next = cardTitled(LONG);
+      app().stepShown(next.id);
+
+      // then the card is marked as tidying and no ready count starts
+      expect(app().tidying).toEqual([next.id]);
+      expect(app().timer).toBeNull();
+    });
+
+    it('gives the new card a short title, its context, and a matching step', async () => {
+      // given Claude answers with a short title and context
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockResolvedValue(tidied);
+
+      // when he types a long next step
+      await app().continueCard('a', LONG);
+
+      // then the card and its step read the short title, and the background is in the context
+      const next = cardTitled('Email Dana the Q4 numbers');
+      expect(next.context).toBe('Dana needs them before the board call on Thursday. Use the revised forecast.');
+      expect(app().day.plan!.steps.find((s) => s.cardId === next.id)!.actionText).toBe('Email Dana the Q4 numbers');
+      expect(app().tidying).toEqual([]);
+    });
+
+    it('keeps the line as typed when Claude fails', async () => {
+      // given Claude cannot be reached
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockRejectedValue(new Error('Network down'));
+
+      // when he types a long next step
+      await app().continueCard('a', LONG);
+
+      // then the card keeps his words and is no longer busy
+      expect(cardTitled(LONG).context).toBeUndefined();
+      expect(app().tidying).toEqual([]);
+      expect(app().error).toBeNull();
+    });
+
+    it('gives up after 12 seconds and keeps the line as typed', async () => {
+      // given Claude never answers until the request is aborted
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockImplementation(((_body: unknown, opts?: { signal?: AbortSignal }) =>
+        new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as never);
+      const going = app().continueCard('a', LONG);
+
+      // when 12 seconds pass
+      await vi.advanceTimersByTimeAsync(12_000);
+      await going;
+
+      // then the card keeps his words and is no longer busy
+      expect(cardTitled(LONG).title).toBe(LONG);
+      expect(app().tidying).toEqual([]);
+    });
+  });
+
   describe('handing the next step off', () => {
     const settings: Settings = {
       ...emptySettings(), apiKey: 'test-key',

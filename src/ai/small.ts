@@ -55,6 +55,8 @@ export async function draftHandoff(ctx: Ctx, card: Card): Promise<string> {
 /** The model for tidying dump lines: it runs once per long card, so it is the small, cheap one. */
 export const TIDY_MODEL = 'claude-haiku-5-5';
 const TIDY_MIN_WORDS = 20;
+/** Past this, tidying gives up and the card keeps the line as typed. */
+export const TIDY_TIMEOUT_MS = 12_000;
 
 /** A dump line gets tidied when it is long or carries bracketed background. Short plain lines keep his words. */
 export function needsTidy(line: string): boolean {
@@ -64,6 +66,7 @@ export function needsTidy(line: string): boolean {
 /**
  * Splits a long dump line into a short title and self contained context for Claude.
  * Only what helps with names and terms is sent: about me, the roster, and learnings.
+ * Rejects after TIDY_TIMEOUT_MS.
  */
 export async function tidyCard(settings: Settings, line: string): Promise<{ title: string; context: string }> {
   const about = [
@@ -71,7 +74,10 @@ export async function tidyCard(settings: Settings, line: string): Promise<{ titl
     '', '## People they work with', settings.roster.map((p) => `- ${p.name}: ${p.role || 'role unknown'}`).join('\n') || '(none)',
     '', '## Known facts', settings.learnings.map((l) => `- ${l.text}`).join('\n') || '(none)',
   ].join('\n');
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), TIDY_TIMEOUT_MS);
   const r = await structured<{ title: string; context: string }>(settings, {
+    signal: abort.signal,
     model: TIDY_MODEL,
     effort: 'low',
     system: `${PRODUCT}
@@ -90,7 +96,7 @@ The user typed one task line in a hurry, often with background crammed into pare
       },
     },
     maxTokens: 2000,
-  });
+  }).finally(() => clearTimeout(timeout));
   return { title: r.title.trim(), context: r.context.trim() };
 }
 

@@ -359,6 +359,30 @@ export const useApp = create<State>((set, get) => {
     return next;
   };
 
+  /**
+   * A long line gets a short title and its background moved to the context. A plan step that still
+   * reads as the old title takes the new one. Without a key, or when the call fails or times out,
+   * the card keeps its text as typed. Resolves once the card is settled either way.
+   */
+  const tidy = async (c: Card): Promise<void> => {
+    if (!needsTidy(c.title) || !get().settings.apiKey.trim()) return;
+    set({ tidying: [...get().tidying, c.id] });
+    try {
+      const { title, context } = await tidyCard(get().settings, c.title);
+      const now = card(c.id);
+      if (!now || now.title !== c.title || !title) return;
+      const merged = [now.context, context].filter(Boolean).join('\n');
+      putCards([keepRevision(now, { ...now, title, context: merged || undefined }, 'tidy', Date.now())]);
+      putPlan((p) => p.steps.some((st) => st.cardId === c.id && st.actionText === c.title)
+        ? { ...p, steps: p.steps.map((st) => (st.cardId === c.id && st.actionText === c.title ? { ...st, actionText: title } : st)) }
+        : p);
+    } catch {
+      // the card keeps its text as typed
+    } finally {
+      set({ tidying: get().tidying.filter((id) => id !== c.id) });
+    }
+  };
+
   const snapshot = (): Snapshot => {
     const s = get();
     return { cards: s.cards, plan: s.day.plan, roster: s.settings.roster, learnings: s.settings.learnings };
@@ -510,7 +534,7 @@ export const useApp = create<State>((set, get) => {
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
-          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null,
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null, tidying: [],
         });
         // Card history reads the ancestors; the ritual can start while they load.
         void loadAncestors().catch(() => {});
@@ -545,21 +569,7 @@ export const useApp = create<State>((set, get) => {
       const base = Date.now();
       const added = titles.map((t) => t.trim()).filter(Boolean).map((t, i) => ({ ...makeCard(today, t), createdAt: base + i }));
       putCards(added);
-      // Long lines get a short title and their background moved to the context. Without a key, or when
-      // the call fails, the card keeps its text as typed.
-      if (!get().settings.apiKey.trim()) return;
-      for (const c of added.filter((x) => needsTidy(x.title))) {
-        set({ tidying: [...get().tidying, c.id] });
-        tidyCard(get().settings, c.title)
-          .then(({ title, context }) => {
-            const now = card(c.id);
-            if (!now || now.title !== c.title || !title) return;
-            const merged = [now.context, context].filter(Boolean).join('\n');
-            putCards([keepRevision(now, { ...now, title, context: merged || undefined }, 'tidy', Date.now())]);
-          })
-          .catch(() => {})
-          .finally(() => set({ tidying: get().tidying.filter((id) => id !== c.id) }));
-      }
+      for (const c of added) void tidy(c);
     },
 
     patchCard(id, patch) {
@@ -752,11 +762,14 @@ export const useApp = create<State>((set, get) => {
         when,
         card: handOff ? { target: handOff.target, personId: person?.id, confidence: 'medium' } : {},
       });
+      if (!next) return;
+      // The draft is written from the tidied title.
+      await tidy(next);
       // A card saved for a later day gets its draft from that day's plan.
-      if (!next || !handOff || next.status === 'sleeping') return;
+      if (!handOff || next.status === 'sleeping') return;
       set({ drafting: next.id, error: null });
       try {
-        const text = await draftHandoff(buildCtx(get()), next);
+        const text = await draftHandoff(buildCtx(get()), card(next.id) ?? next);
         patchStep(next.id, handoffAction(handOff.target, person?.name, text));
       } catch (e) {
         set({ error: explain(e) });
@@ -766,8 +779,8 @@ export const useApp = create<State>((set, get) => {
     },
 
     stepShown(cardId) {
-      // The next step form holds the stage, and a draft in the making is not ready to act on.
-      if (get().continuing || get().drafting === cardId) return;
+      // The next step form holds the stage, and a draft or title in the making is not ready to act on.
+      if (get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
       const { timer } = get();
       if (timer && timer.mode !== 'ready') return; // a running 5 minutes is never interrupted
       if (card(cardId)?.status !== 'active') {
