@@ -85,14 +85,15 @@ describe('the upcoming page', () => {
   });
 
   it('brings a next step to today as is, with a plan step', async () => {
-    // given a next step saved for the 20th and a plan already built today
-    await start([sleeping({})], true);
+    // given a next step saved for the 20th and a plan already built today for card a1
+    const a1: Card = { ...sleeping({}), id: 'a1', title: 'Reply to the vendor', status: 'active', boardDay: TODAY, wakeDay: undefined };
+    await start([a1, sleeping({})], true);
 
     // when he brings it to today
     useApp.getState().upcomingBringToday('s1');
 
     // then it is active on today's board with its position and lineage, and last in the plan
-    const [c] = boardCards(useApp.getState());
+    const c = boardCards(useApp.getState()).find((x) => x.id === 's1')!;
     expect(c).toMatchObject({ id: 's1', status: 'active', boardDay: TODAY, x: 0.7, y: 0.8, generation: 1, parentId: 'p0' });
     expect(c.wakeDay).toBeUndefined();
     expect(useApp.getState().day.plan!.steps.map((s) => s.cardId)).toEqual(['a1', 's1']);

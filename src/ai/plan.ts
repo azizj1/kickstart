@@ -1,7 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { structured } from './client';
 import { describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
-import type { ActionType, Card, Challenge, Plan, PlanStep, StepGroup, Verdict } from '../types';
+import { fallbackStep } from '../lib/planSteps';
+import type { ActionType, Challenge, Plan, PlanStep, StepGroup, Verdict } from '../types';
 
 const SYSTEM = `${PRODUCT}
 
@@ -90,17 +91,6 @@ export interface PlanResult {
   plan: Plan;
   learnings: string[];
   newPeople: { name: string; role: string; channel: 'chat' | 'email' }[];
-}
-
-/** A safe step for a card Claude left out, so nothing on the board is ever missing from the plan. */
-export function fallbackStep(card: Card): PlanStep {
-  return {
-    cardId: card.id,
-    group: 'momentum',
-    actionType: 'timer',
-    actionText: 'Open what you need for this and do the first small piece.',
-    why: 'Added to the plan as is.',
-  };
 }
 
 export async function generatePlan(ctx: Ctx): Promise<PlanResult> {

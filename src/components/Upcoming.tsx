@@ -3,6 +3,7 @@ import { upcomingCards, useApp } from '../store/app';
 import { addDays, prettyDay, shortDay } from '../lib/dates';
 import { DatePicker } from './DatePicker';
 import { CardHistory } from './History';
+import { targetName } from '../lib/cards';
 import type { Card, Person } from '../types';
 
 const KIND: Record<Card['kind'], string> = {
@@ -12,10 +13,7 @@ const KIND: Record<Card['kind'], string> = {
 };
 
 const handedTo = (c: Card, roster: Person[]): string | null =>
-  c.target === 'person' ? roster.find((p) => p.id === c.personId)?.name ?? 'a person'
-    : c.target === 'workAi' ? 'Work AI'
-    : c.target === 'personalAi' ? 'Personal AI'
-    : null;
+  c.target && c.target !== 'none' ? targetName(c.target, roster.find((p) => p.id === c.personId)) : null;
 
 /** Cards saved for a later day, grouped by the day they come back in the tray. */
 export function UpcomingPage() {

@@ -43,9 +43,6 @@ export const TARGETS: { id: Target; label: string }[] = [
   { id: 'none', label: "Can't delegate" },
 ];
 
-export const targetName = (t: Target | null, person?: Person) =>
-  t === 'person' ? person?.name ?? 'a person' : t === 'workAi' ? 'Work AI' : t === 'personalAi' ? 'Personal AI' : 'you';
-
 /** Pick a person from the roster, or type a new name to add them. */
 export function PersonPicker({ value, onPick }: { value?: string; onPick: (personId: string) => void }) {
   const roster = useApp((s) => s.settings.roster);

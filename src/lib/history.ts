@@ -1,4 +1,5 @@
 import type { Card, Person, Revision, RevisionReason } from '../types';
+import { targetName } from './cards';
 import { isDelegated } from './rollover';
 
 /** One earlier version of a card's text. */
@@ -32,13 +33,7 @@ export function keepRevision(prev: Card, next: Card, reason: RevisionReason, at:
 }
 
 const context = (c: Card, people: Person[]): string | undefined => {
-  if (isDelegated(c)) {
-    const who =
-      c.target === 'workAi' ? 'Work AI'
-      : c.target === 'personalAi' ? 'Personal AI'
-      : people.find((p) => p.id === c.personId)?.name ?? 'someone';
-    return `handed to ${who}`;
-  }
+  if (isDelegated(c)) return `handed to ${targetName(c.target, people.find((p) => p.id === c.personId))}`;
   return c.kind === 'task' ? undefined : 'follow up';
 };
 

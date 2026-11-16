@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import type { AppUser } from '../firebase';
 import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
+import { aiName, archive, finish, followUpSubject, handoffAction, makeCard, moveTo, reopen, sleepUntil, successor, toBoard } from '../lib/cards';
+import { fallbackStep, insertAt, syncSteps, toEnd } from '../lib/planSteps';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
 import { keepRevision } from '../lib/history';
 import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
-import { fallbackStep, generatePlan } from '../ai/plan';
+import { generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
 import { consolidateLearnings, draftHandoff, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
 import {
@@ -47,6 +49,8 @@ export interface HandOff {
 
 /** When a next step shows up: on the stage now, at the end of today's plan, or in the tray on a later day. */
 export type When = 'now' | 'later' | Day;
+
+export const isDay = (w: When): w is Day => w !== 'now' && w !== 'later';
 
 export type Screen = 'auto' | 'ritual' | 'settings' | 'archive' | 'upcoming';
 
@@ -88,6 +92,7 @@ interface State {
   patchCard(id: string, patch: Partial<Card>): void;
   removeCard(id: string): void;
   setDelegation(id: string, target: Target, personId?: string): void;
+  addPerson(name: string): string | undefined;
 
   // tray
   trayFinish(id: string, status: 'done' | 'dropped'): void;
@@ -174,25 +179,12 @@ export const buildCtx = (s: Pick<State, 'today' | 'settings' | 'cards' | 'ancest
   lineage: lineageCards(s),
 });
 
-const makeCard = (today: Day, title: string, extra: Partial<Card> = {}): Card => ({
-  id: newId(),
-  title: title.trim(),
-  kind: 'task',
-  status: 'active',
-  boardDay: today,
-  createdAt: Date.now(),
-  x: null,
-  y: null,
-  target: null,
-  generation: 0,
-  ...extra,
-});
-
-const targetLabel = (t: Target | null) =>
-  t === 'person' ? 'a person' : t === 'workAi' ? 'Work AI' : t === 'personalAi' ? 'Personal AI' : "can't delegate";
-
 export const useApp = create<State>((set, get) => {
-  /** Merge changed cards into state, persist them, and flash them if asked. */
+  /**
+   * Merge changed cards into state, persist them, and flash them if asked.
+   * An archived card leaves the live cards and stays reachable as an ancestor; a card that comes back
+   * to life leaves the ancestors. Once today's plan exists, it is kept in step with the board.
+   */
   const putCards = (changed: Card[], flash = false) => {
     if (changed.length === 0) return;
     const byId = new Map(changed.map((c) => [c.id, c]));
@@ -200,15 +192,15 @@ export const useApp = create<State>((set, get) => {
     const merged = s.cards.map((c) => byId.get(c.id) ?? c);
     for (const c of changed) if (!s.cards.some((x) => x.id === c.id)) merged.push(c);
     const now = Date.now();
-    // An archived card stays reachable as an ancestor; a card that came back to life leaves that list.
     const archived = changed.filter((c) => c.status === 'archived');
     const touched = archived.length > 0 || s.ancestors.some((a) => byId.has(a.id));
     set({
-      cards: merged,
+      cards: archived.length ? merged.filter((c) => c.status !== 'archived') : merged,
       ancestors: touched ? [...s.ancestors.filter((a) => !byId.has(a.id)), ...archived] : s.ancestors,
       flash: flash ? { ...s.flash, ...Object.fromEntries(changed.map((c) => [c.id, now])) } : s.flash,
     });
     void live(get()).saveCards(changed).catch(reportSave);
+    putPlan((p) => syncSteps(p, boardCards(get())));
     startClock();
   };
 
@@ -261,8 +253,18 @@ export const useApp = create<State>((set, get) => {
 
   const putPlan = (fn: (p: Plan) => Plan) => {
     const plan = get().day.plan;
-    if (plan) putDay({ plan: fn(plan) });
+    const next = plan && fn(plan);
+    if (next && next !== plan) putDay({ plan: next });
   };
+
+  /** The card is off the stage: its clock stops and the stage goes back to the current step. */
+  const leaveStage = (cardId: string) => {
+    if (get().timer?.cardId === cardId) set({ timer: null });
+    set({ peekId: null });
+  };
+
+  const dismissed = (p: Plan, cardId: string): Plan =>
+    ({ ...p, challenges: p.challenges.map((x) => (x.cardId === cardId ? { ...x, dismissed: true } : x)) });
 
   const patchStep = (cardId: string, patch: Partial<PlanStep>) =>
     putPlan((p) => ({ ...p, steps: p.steps.map((st) => (st.cardId === cardId ? { ...st, ...patch } : st)) }));
@@ -270,10 +272,10 @@ export const useApp = create<State>((set, get) => {
   /** The delegated card is archived and a follow up card for it goes on today's board. */
   const followUpNow = (c: Card): Card[] => {
     const person = get().settings.roster.find((p) => p.id === c.personId);
-    const who = person?.name ?? (c.target === 'workAi' ? 'Work AI' : c.target === 'personalAi' ? 'Personal AI' : 'them');
-    const base = c.kind === 'task' ? c.title : c.note ?? c.title;
+    const who = person?.name ?? aiName(c.target) ?? 'them';
+    const base = followUpSubject(c);
     return [
-      { ...c, status: 'archived', endedAs: 'Followed up' },
+      archive(c, 'Followed up'),
       makeCard(get().today, person ? `Check in with ${who} about: ${base}` : `Check the result from ${who}: ${base}`, {
         kind: 'followup', parentId: c.id, note: base,
         target: person ? 'person' : 'none', personId: person?.id, confidence: person ? 'high' : undefined,
@@ -338,27 +340,21 @@ export const useApp = create<State>((set, get) => {
     const s = get();
     const now = Date.now();
     const when = opts.when ?? 'now';
-    const sleeps = when !== 'now' && when !== 'later' && when > s.today;
-    const next = makeCard(s.today, title, {
-      parentId: old.id, generation: old.generation, x: old.x, y: old.y, target: 'none',
-      ...(old.context ? { context: old.context } : {}),
-      ...opts.card,
-      ...(sleeps ? { status: 'sleeping' as const, wakeDay: when } : {}),
-    });
-    putCards([{ ...old, status: 'done', completedAt: old.completedAt ?? now, endedAs: 'Done, continued with a next step' }, next], opts.flash);
+    const sleeps = isDay(when) && when > s.today;
+    const made = successor(old, s.today, title, { x: old.x, y: old.y, target: 'none', ...opts.card });
+    const next = sleeps ? sleepUntil(made, when) : made;
+    putCards([finish(old, 'done', now, 'Done, continued with a next step'), next], opts.flash);
     if (!sleeps) {
       const step: PlanStep = {
         cardId: next.id, group: 'momentum', actionType: 'timer', actionText: title,
         why: `Next step after "${old.title}".`, ...opts.step,
       };
       putPlan((p) => {
-        const at = when === 'later' ? -1 : p.steps.findIndex((st) => st.cardId === old.id);
-        const steps = [...p.steps];
-        steps.splice(at < 0 ? steps.length : at + 1, 0, step);
-        return { ...p, steps };
+        const after = p.steps.findIndex((st) => st.cardId === old.id);
+        return insertAt(p, step, when === 'later' || after < 0 ? -1 : after + 1);
       });
     }
-    if (get().timer?.cardId === old.id) set({ timer: null });
+    leaveStage(old.id);
     set({ continuing: null, peekId: sleeps || when === 'later' ? null : next.id });
     return next;
   };
@@ -435,12 +431,7 @@ export const useApp = create<State>((set, get) => {
         putCards([c], true);
         const step: PlanStep = { ...fallbackStep(c), ...stepPatch() };
         const before = str('insert_before_card_id');
-        putPlan((p) => {
-          const at = before ? p.steps.findIndex((s) => s.cardId === before) : -1;
-          const steps = [...p.steps];
-          steps.splice(at < 0 ? steps.length : at, 0, step);
-          return { ...p, steps };
-        });
+        putPlan((p) => insertAt(p, step, before ? p.steps.findIndex((s) => s.cardId === before) : -1));
         edits.push(`Added "${c.title}"`);
         return `Card added with id ${c.id}.`;
       }
@@ -458,7 +449,7 @@ export const useApp = create<State>((set, get) => {
       case 'set_status': {
         const c = need(str('card_id'));
         const status = str('status') as 'done' | 'dropped' | 'active';
-        putCards([{ ...c, status, completedAt: status === 'done' ? Date.now() : undefined }], true);
+        putCards([status === 'active' ? reopen(c) : finish(c, status, Date.now())], true);
         edits.push(`Marked "${c.title}" ${status}`);
         return 'Status set.';
       }
@@ -513,10 +504,9 @@ export const useApp = create<State>((set, get) => {
         const cards = rolled.filter((c) => c.status !== 'archived');
         if (changed.length) await backend.saveCards(changed);
 
+        // A morning that starts with leftovers and nothing written yet opens on the tray.
         const hasTray = cards.some((c) => c.status === 'expiring');
-        let ritualStep = data.day.ritualStep;
-        if (!data.day.plan && hasTray && boardCards({ cards, today }).length === 0) ritualStep = 'tray';
-        if (ritualStep === 'tray' && !hasTray) ritualStep = 'dump';
+        const ritualStep = !data.day.plan && hasTray && boardCards({ cards, today }).length === 0 ? 'tray' : data.day.ritualStep;
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
@@ -580,9 +570,7 @@ export const useApp = create<State>((set, get) => {
     removeCard(id) {
       const c = card(id);
       if (!c) return;
-      putCards([{ ...c, status: 'archived', endedAs: 'Removed' }]);
-      set({ cards: get().cards.filter((x) => x.id !== id) });
-      putPlan((p) => ({ ...p, steps: p.steps.filter((s) => s.cardId !== id) }));
+      putCards([archive(c, 'Removed')]);
     },
 
     setDelegation(id, target, personId) {
@@ -592,28 +580,24 @@ export const useApp = create<State>((set, get) => {
       putCards([{ ...c, target, personId: target === 'person' ? personId : undefined, how: keep ? c.how : undefined, confidence: keep ? c.confidence ?? 'medium' : undefined }]);
     },
 
+    addPerson: (name) => personIdFor(name),
+
     trayFinish(id, status) {
       const c = card(id);
-      if (c) putCards([{ ...c, status, completedAt: status === 'done' ? Date.now() : undefined }]);
+      if (c) putCards([finish(c, status, Date.now())]);
     },
 
     trayKeep(id, smallerTitle) {
       const c = card(id);
       if (!c || !smallerTitle.trim()) return;
       // The old card is archived; the smaller rewrite starts fresh on today's board but remembers its lineage.
-      putCards([
-        { ...c, status: 'archived', endedAs: 'Rewritten smaller' },
-        makeCard(get().today, smallerTitle, { parentId: c.id, generation: c.generation + 1, context: c.context }),
-      ]);
+      putCards([archive(c, 'Rewritten smaller'), successor(c, get().today, smallerTitle, { generation: c.generation + 1 })]);
     },
 
     trayKeepAsIs(id) {
       const c = card(id);
       const back = c && keepAsIs(c, get().today, Date.now());
-      if (!back) return;
-      putCards([back]);
-      // If today's plan already exists, give the kept card a step so it shows up in the focus view.
-      putPlan((p) => (p.steps.some((s) => s.cardId === back.id) ? p : { ...p, steps: [...p.steps, fallbackStep(back)] }));
+      if (back) putCards([back]);
     },
 
     trayHandOff(id, target, personId) {
@@ -621,8 +605,8 @@ export const useApp = create<State>((set, get) => {
       if (!c) return;
       // The copy carries the original createdAt, the time its text was written (see canKeepAsIs).
       putCards([
-        { ...c, status: 'archived', endedAs: 'Moved to today as a handoff' },
-        makeCard(get().today, c.title, { createdAt: c.createdAt, parentId: c.id, generation: c.generation, context: c.context, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
+        archive(c, 'Moved to today as a handoff'),
+        successor(c, get().today, c.title, { createdAt: c.createdAt, target, personId: target === 'person' ? personId : undefined, confidence: 'medium' }),
       ]);
     },
 
@@ -636,15 +620,8 @@ export const useApp = create<State>((set, get) => {
       if (!c) return;
       // "Scheduled it" means a send later message goes out on `date`, so the card comes back the day after
       // to ask whether they responded. Otherwise it simply comes back on `date` as a reminder.
-      putCards([keepRevision(c, {
-        ...c,
-        status: 'sleeping',
-        kind: scheduled ? 'responseCheck' : 'followup',
-        note: c.kind === 'task' ? c.title : c.note,
-        wakeDay: scheduled ? addDays(date, 1) : date,
-        expiringSince: undefined,
-        expiringFrom: undefined,
-      }, 'followUp', Date.now())]);
+      const asleep = sleepUntil(c, scheduled ? addDays(date, 1) : date);
+      putCards([keepRevision(c, { ...asleep, kind: scheduled ? 'responseCheck' : 'followup', note: followUpSubject(c) }, 'followUp', Date.now())]);
     },
 
     trayConvert(id, title) {
@@ -652,34 +629,25 @@ export const useApp = create<State>((set, get) => {
       if (!c || !title.trim()) return;
       // The old card is marked done and stays as history; the new task starts fresh on today's board and
       // descends from it. Generation counts keep rewrites, so it carries over unchanged.
-      putCards([
-        { ...c, status: 'done', completedAt: Date.now(), endedAs: 'Done, turned into a new task' },
-        makeCard(get().today, title, { parentId: c.id, generation: c.generation, context: c.context }),
-      ]);
+      putCards([finish(c, 'done', Date.now(), 'Done, turned into a new task'), successor(c, get().today, title)]);
     },
 
     upcomingMove(id, day) {
       const c = card(id);
-      if (c?.status === 'sleeping' && day > get().today) putCards([{ ...c, wakeDay: day, moves: (c.moves ?? 0) + 1 }]);
+      if (c?.status === 'sleeping' && day > get().today) putCards([moveTo(c, day)]);
     },
 
     upcomingBringToday(id) {
       const c = card(id);
       if (c?.status !== 'sleeping') return;
       // A next step goes back on the board as is; a follow up becomes today's check in card.
-      const changed: Card[] = c.kind === 'task'
-        ? [{ ...c, status: 'active', boardDay: get().today, wakeDay: undefined }]
-        : followUpNow(c);
-      putCards(changed);
-      const back = changed[changed.length - 1];
-      putPlan((p) => ({ ...p, steps: [...p.steps, fallbackStep(back)] }));
+      putCards(c.kind === 'task' ? [toBoard(c, get().today)] : followUpNow(c));
     },
 
     upcomingDrop(id) {
       const c = card(id);
       if (c?.status !== 'sleeping') return;
-      putCards([{ ...c, status: 'archived', endedAs: 'Dropped before its day' }]);
-      set({ cards: get().cards.filter((x) => x.id !== id) });
+      putCards([archive(c, 'Dropped before its day')]);
     },
 
     async buildPlan() {
@@ -706,27 +674,21 @@ export const useApp = create<State>((set, get) => {
     finishStep(cardId, status) {
       const c = card(cardId);
       if (!c) return;
-      const now = Date.now();
-      putCards([{ ...c, status, completedAt: status === 'done' ? now : c.completedAt }]);
+      putCards([finish(c, status, Date.now())]);
       if (status !== 'dropped') markStarted();
-      if (get().timer?.cardId === cardId) set({ timer: null });
-      set({ peekId: null });
+      leaveStage(cardId);
     },
 
     copiedStep(cardId) {
       // The draft is copied and the card stays open; its step goes to the end so the next one comes up.
-      putPlan((p) => {
-        const step = p.steps.find((s) => s.cardId === cardId);
-        return step ? { ...p, steps: [...p.steps.filter((s) => s.cardId !== cardId), step] } : p;
-      });
+      putPlan((p) => toEnd(p, cardId));
       markStarted();
-      if (get().timer?.cardId === cardId) set({ timer: null });
-      set({ peekId: null });
+      leaveStage(cardId);
     },
 
     reopenCard(cardId) {
       const c = card(cardId);
-      if (c) putCards([{ ...c, status: 'active' }]);
+      if (c) putCards([reopen(c)]);
       set({ peekId: cardId });
     },
 
@@ -734,10 +696,8 @@ export const useApp = create<State>((set, get) => {
       const c = card(cardId);
       if (c?.status !== 'active' || day <= get().today) return;
       // The card sleeps until that day, then wakes into the tray (rollover rule 3).
-      putCards([{ ...c, status: 'sleeping', wakeDay: day, moves: (c.moves ?? 0) + 1 }]);
-      putPlan((p) => ({ ...p, steps: p.steps.filter((s) => s.cardId !== cardId) }));
-      if (get().timer?.cardId === cardId) set({ timer: null });
-      set({ peekId: null });
+      putCards([moveTo(c, day)]);
+      leaveStage(cardId);
     },
     editStepText: (cardId, text) => patchStep(cardId, { actionText: text }),
 
@@ -749,31 +709,20 @@ export const useApp = create<State>((set, get) => {
       const personId = ch.proposedTarget === 'person' ? personIdFor(ch.personName) : undefined;
       putCards([{ ...c, target: ch.proposedTarget, personId, confidence: 'medium' }], true);
       putPlan((p) => {
-        const step: PlanStep = {
-          cardId,
-          group: 'handoff',
-          actionType: ch.proposedTarget === 'person' ? 'message' : 'prompt',
-          actionText: ch.draft,
-          recipient: ch.proposedTarget === 'person' ? ch.personName : targetLabel(ch.proposedTarget),
-          why: ch.suggestion,
-        };
+        const step: PlanStep = { cardId, why: ch.suggestion, ...handoffAction(ch.proposedTarget, ch.personName, ch.draft) };
         // Handoffs go first: put it ahead of the first step that still needs him.
-        const rest = p.steps.filter((x) => x.cardId !== cardId);
-        const at = rest.findIndex((x) => stepOpen(x, get().cards));
-        rest.splice(at < 0 ? rest.length : at, 0, step);
-        return { ...p, steps: rest, challenges: p.challenges.map((x) => (x.cardId === cardId ? { ...x, dismissed: true } : x)) };
+        const at = p.steps.findIndex((x) => x.cardId !== cardId && stepOpen(x, get().cards));
+        return dismissed(insertAt(p, step, at), cardId);
       });
     },
 
-    dismissChallenge: (cardId) =>
-      putPlan((p) => ({ ...p, challenges: p.challenges.map((x) => (x.cardId === cardId ? { ...x, dismissed: true } : x)) })),
+    dismissChallenge: (cardId) => putPlan((p) => dismissed(p, cardId)),
 
     async addCardToPlan(line) {
       const title = line.trim();
       if (!title) return;
       const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none' });
       putCards([c], true);
-      putPlan((p) => ({ ...p, steps: [...p.steps, fallbackStep(c)] }));
       await get().sendChat(
         `I just added a card: "${c.title}" (id ${c.id}). It has a placeholder step at the end of the plan. Judge its aversion and importance, set a delegation target if one is obvious, write its ready action with update_step, and move it to where the ordering rule puts it. Do not touch finished steps. Do not add another card for it.`,
         `Added a card: ${c.title}`,
@@ -784,12 +733,13 @@ export const useApp = create<State>((set, get) => {
       const c = card(cardId);
       if (!c) return;
       if (c.status === 'active') {
-        putCards([{ ...c, status: 'done', completedAt: Date.now() }]);
+        putCards([finish(c, 'done', Date.now())]);
         markStarted();
       }
-      const { timer } = get();
-      if (timer && (timer.cardId === cardId || timer.mode === 'ready')) set({ timer: null });
-      set({ continuing: cardId, peekId: null });
+      // The form takes the stage, so a ready count for any step stops too.
+      if (get().timer?.mode === 'ready') set({ timer: null });
+      leaveStage(cardId);
+      set({ continuing: cardId });
     },
 
     cancelContinue: () => set({ continuing: null }),
@@ -807,12 +757,7 @@ export const useApp = create<State>((set, get) => {
       set({ drafting: next.id, error: null });
       try {
         const text = await draftHandoff(buildCtx(get()), next);
-        patchStep(next.id, {
-          group: 'handoff',
-          actionType: handOff.target === 'person' ? 'message' : 'prompt',
-          actionText: text,
-          recipient: person?.name ?? (handOff.target === 'person' ? undefined : targetLabel(handOff.target)),
-        });
+        patchStep(next.id, handoffAction(handOff.target, person?.name, text));
       } catch (e) {
         set({ error: explain(e) });
       } finally {
@@ -876,14 +821,16 @@ export const useApp = create<State>((set, get) => {
       const snap = s.undo;
       if (!snap) return;
       const old = new Map(snap.cards.map((c) => [c.id, c]));
+      const current = new Set(s.cards.map((c) => c.id));
       const changed: Card[] = [];
       for (const c of s.cards) {
         const prev = old.get(c.id);
-        if (!prev) changed.push({ ...c, status: 'archived', endedAs: 'Removed by undo' }); // created by the agent
+        if (!prev) changed.push(archive(c, 'Removed by undo')); // created by the agent
         else if (prev !== c) changed.push(prev);
       }
+      for (const prev of snap.cards) if (!current.has(prev.id)) changed.push(prev);
       putCards(changed, true);
-      set({ cards: get().cards.filter((c) => c.status !== 'archived'), undo: null });
+      set({ undo: null });
       putDay({ plan: snap.plan, chat: [...get().day.chat, { role: 'assistant', text: 'Undone. The board and plan are back to how they were before my last change.' }] });
       putSettings({ roster: snap.roster, learnings: snap.learnings });
     },
@@ -892,10 +839,8 @@ export const useApp = create<State>((set, get) => {
     loadArchived: () => live(get()).loadArchived(),
 
     restoreCard(c) {
-      const back: Card = { ...c, status: 'active', boardDay: get().today, x: null, y: null, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined, completedAt: undefined, endedAs: undefined };
-      putCards([back]);
-      // If today's plan already exists, give the restored card a step so it shows up in the focus view.
-      putPlan((p) => (p.steps.some((s) => s.cardId === back.id) ? p : { ...p, steps: [...p.steps, fallbackStep(back)] }));
+      // It goes back unplaced, so the matrix asks where it stands today.
+      putCards([{ ...toBoard(c, get().today), x: null, y: null, completedAt: undefined, endedAs: undefined }]);
     },
   };
 });
