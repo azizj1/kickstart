@@ -9,6 +9,7 @@ import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import { truncateQuote } from '../lib/chatRef';
 import { addDays, shortDay } from '../lib/dates';
+import { aiName } from '../lib/cards';
 import { suggestNext } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, PlanStep, StepGroup } from '../types';
@@ -104,7 +105,7 @@ function Stage() {
       {shownTidying
         ? <p className="settled-state" aria-busy="true">Claude is shortening this step into a title and context</p>
         : drafting === card.id
-        ? <p className="settled-state">Claude is writing the draft</p>
+        ? <DraftingAction card={card} />
         : card.status === 'active' ? <StepAction key={card.id} step={step} card={card} /> : <SettledAction step={step} card={card} />}
     </section>
   );
@@ -271,6 +272,26 @@ function RunningClock({ step, card, solo }: { step: PlanStep; card: Card; solo: 
  *
  * While the 5 minutes run on a timer or verdict step, the clock replaces all of it.
  */
+/** The slot the ready action will fill, with a spinner while Claude writes it. */
+function DraftingAction({ card }: { card: Card }) {
+  const roster = useApp((s) => s.settings.roster);
+  const person = roster.find((p) => p.id === card.personId);
+  const label = card.target === 'none' ? 'First 5 minutes'
+    : card.target === 'person' ? `Message for ${person?.name ?? 'them'}`
+    : `Prompt for ${aiName(card.target)}`;
+  const doing = card.target === 'none' ? 'Claude is writing the first step'
+    : card.target === 'person' ? 'Claude is writing the message'
+    : 'Claude is writing the prompt';
+  return (
+    <div className="action" aria-busy="true">
+      <p className="first-step drafting">
+        <span>{label}</span>
+        <i className="spinner onink" aria-hidden="true" />{doing}
+      </p>
+    </div>
+  );
+}
+
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);

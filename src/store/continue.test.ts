@@ -83,7 +83,7 @@ describe('done, next step', () => {
     });
 
     it('makes the new card his own timer step with the old matrix position, context, and rewrite count', async () => {
-      // given he pressed done, next step on a placed card with context that was rewritten twice
+      // given he pressed done, next step on a placed card with context that was rewritten twice, with no API key set
       app().startContinue('a');
 
       // when he adds the next step
@@ -260,13 +260,88 @@ describe('done, next step', () => {
         new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as never);
       const going = app().continueCard('a', LONG);
 
+      // when 12 seconds pass for the tidying and 12 more for the first step
+      await vi.advanceTimersByTimeAsync(24_000);
+      await going;
+
+      // then the card keeps his words and its step is no longer busy
+      expect(cardTitled(LONG).title).toBe(LONG);
+      expect(app().tidying).toEqual([]);
+      expect(app().drafting).toBeNull();
+    });
+  });
+
+  describe('writing the first step of his own next step', () => {
+    const firstStep = {
+      content: [{ type: 'tool_use', id: 't1', name: 'ready_action', input: { text: 'Open the review doc and list three wins' } }],
+      stop_reason: 'tool_use',
+    } as never;
+
+    beforeEach(async () => {
+      const { backend } = memoryBackend([boardCard({ id: 'a', title: 'Outline the Q4 review' })], plannedDay(['a']), { ...emptySettings(), apiKey: 'test-key' });
+      await app().init(backend, null);
+      app().startContinue('a');
+    });
+
+    it('shows the new step as busy and holds off its count while Claude writes', async () => {
+      // given Claude has not answered yet
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockReturnValue(new Promise(() => {}) as never);
+
+      // when he adds the next step and the stage shows it
+      void app().continueCard('a', 'Fill in the wins section');
+      await vi.advanceTimersByTimeAsync(0);
+      const next = cardTitled('Fill in the wins section');
+      app().stepShown(next.id);
+
+      // then the card is being drafted and no ready count starts
+      expect(app().drafting).toBe(next.id);
+      expect(app().timer).toBeNull();
+    });
+
+    it('gives the timer step the first 5 minutes Claude wrote', async () => {
+      // given Claude answers with a first step
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockResolvedValue(firstStep);
+
+      // when he adds the next step as his own
+      await app().continueCard('a', 'Fill in the wins section');
+
+      // then the step stays his timer step and carries the first step
+      const next = cardTitled('Fill in the wins section');
+      expect(app().day.plan!.steps.find((s) => s.cardId === next.id)).toMatchObject({
+        group: 'momentum', actionType: 'timer', actionText: 'Open the review doc and list three wins',
+      });
+      expect(app().drafting).toBeNull();
+    });
+
+    it('gives up after 12 seconds and keeps the title as the step', async () => {
+      // given Claude never answers until the request is aborted
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockImplementation(((_body: unknown, opts?: { signal?: AbortSignal }) =>
+        new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as never);
+      const going = app().continueCard('a', 'Fill in the wins section');
+
       // when 12 seconds pass
       await vi.advanceTimersByTimeAsync(12_000);
       await going;
 
-      // then the card keeps his words and is no longer busy
-      expect(cardTitled(LONG).title).toBe(LONG);
-      expect(app().tidying).toEqual([]);
+      // then the step is the title and no longer busy
+      const next = cardTitled('Fill in the wins section');
+      expect(app().day.plan!.steps.find((s) => s.cardId === next.id)!.actionText).toBe('Fill in the wins section');
+      expect(app().drafting).toBeNull();
+      expect(app().error).toBeNull();
+    });
+
+    it('keeps the title as the step without an error when Claude fails', async () => {
+      // given Claude cannot be reached
+      vi.spyOn(Anthropic.Messages.prototype, 'create').mockRejectedValue(new Error('Network down'));
+
+      // when he adds the next step as his own
+      await app().continueCard('a', 'Fill in the wins section');
+
+      // then the step is the title and no error is shown
+      const next = cardTitled('Fill in the wins section');
+      expect(app().day.plan!.steps.find((s) => s.cardId === next.id)!.actionText).toBe('Fill in the wins section');
+      expect(app().error).toBeNull();
+      expect(app().drafting).toBeNull();
     });
   });
 

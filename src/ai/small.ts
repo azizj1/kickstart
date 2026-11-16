@@ -41,14 +41,26 @@ export async function suggestNext(ctx: Ctx, card: Card): Promise<string> {
   return r.text.trim();
 }
 
-/** The ready action for a card he is handing off outside the plan call: a message to the person, or a prompt for the AI. */
-export async function draftHandoff(ctx: Ctx, card: Card): Promise<string> {
+/** Past this, writing his own first step gives up and the step stays on the title. */
+export const FIRST_STEP_TIMEOUT_MS = 12_000;
+
+/**
+ * The ready action for one card written outside the plan call: a message to the person, a prompt for
+ * the AI, or, when the card is his own, one concrete first step he can do in 5 minutes.
+ */
+export async function draftReadyAction(ctx: Ctx, card: Card): Promise<string> {
+  const own = card.target === 'none';
+  const abort = new AbortController();
+  const timeout = own ? setTimeout(() => abort.abort(), FIRST_STEP_TIMEOUT_MS) : undefined;
   const r = await structured<{ text: string }>(ctx.settings, {
-    system: `${PRODUCT}\n\nThe user is handing off one card. Write its ready action for the card's target, following the rules above: a message for a person, a complete prompt for an AI. Output the text only.`,
-    user: `${describeContext(ctx)}\n\nThe card to hand off: ${card.id} "${card.title}".`,
-    tool: textTool('ready_action', 'The message or prompt text only.'),
+    signal: own ? abort.signal : undefined,
+    system: own
+      ? `${PRODUCT}\n\nThe user is doing one card themselves. Write its ready action following the rules above: one concrete first step small enough to do in 5 minutes. One short line, starting with a verb. Output the text only.`
+      : `${PRODUCT}\n\nThe user is handing off one card. Write its ready action for the card's target, following the rules above: a message for a person, a complete prompt for an AI. Output the text only.`,
+    user: `${describeContext(ctx)}\n\n${own ? 'The card to start' : 'The card to hand off'}: ${card.id} "${card.title}"${card.context ? `\nIts context: ${card.context}` : ''}.`,
+    tool: textTool('ready_action', 'The ready action text only.'),
     maxTokens: 1500,
-  });
+  }).finally(() => clearTimeout(timeout));
   return r.text.trim();
 }
 

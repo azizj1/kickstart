@@ -11,7 +11,7 @@ import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
-import { consolidateLearnings, draftHandoff, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
+import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -75,7 +75,7 @@ interface State {
   timer: TimerState | null;
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
-  drafting: string | null; // a card whose handoff draft Claude is writing
+  drafting: string | null; // a card whose ready action (handoff draft or first step) Claude is writing
   tidying: string[]; // cards whose dump line Claude is splitting into a title and context
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
@@ -763,16 +763,19 @@ export const useApp = create<State>((set, get) => {
         card: handOff ? { target: handOff.target, personId: person?.id, confidence: 'medium' } : {},
       });
       if (!next) return;
-      // The draft is written from the tidied title.
+      // The ready action is written from the tidied title.
       await tidy(next);
-      // A card saved for a later day gets its draft from that day's plan.
-      if (!handOff || next.status === 'sleeping') return;
+      // A card saved for a later day gets its ready action from that day's plan.
+      if (next.status === 'sleeping') return;
+      // Without a key his own step stays a timer on the title; a handoff still reports the missing key.
+      if (!handOff && !get().settings.apiKey.trim()) return;
       set({ drafting: next.id, error: null });
       try {
-        const text = await draftHandoff(buildCtx(get()), card(next.id) ?? next);
-        patchStep(next.id, handoffAction(handOff.target, person?.name, text));
+        const text = await draftReadyAction(buildCtx(get()), card(next.id) ?? next);
+        patchStep(next.id, handOff ? handoffAction(handOff.target, person?.name, text) : { actionText: text });
       } catch (e) {
-        set({ error: explain(e) });
+        // His own step works on the title alone, so only a failed handoff draft is reported.
+        if (handOff) set({ error: explain(e) });
       } finally {
         if (get().drafting === next.id) set({ drafting: null });
       }
