@@ -391,7 +391,6 @@ main { flex: 1; padding: 32px 28px; min-height: 0; }
 .clear-kicker { font: 600 clamp(1.3rem, 2.4vw, 1.9rem)/1.2 var(--display); letter-spacing: -0.01em; color: var(--accent-on-ink); max-width: 32ch; }
 .clear-stats { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 14px 40px; color: rgba(255, 255, 255, 0.72); }
 .clear-stats b { display: block; font: 700 2.2rem/1 var(--body); color: #fff; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
-.clear-note { color: rgba(255, 255, 255, 0.55); font-size: 0.95rem; max-width: 60ch; }
 
 /* Done, next step */
 .next-done { color: rgba(255, 255, 255, 0.72); font-weight: 600; }
@@ -460,7 +459,6 @@ main { flex: 1; padding: 32px 28px; min-height: 0; }
 .plan li.now.shown { box-shadow: none; }
 .plan li.now:not(.shown) { background: var(--ink-2); }
 .plan li.done .plan-title, .plan li.dropped .plan-title { text-decoration: line-through; color: var(--muted); font-weight: 500; }
-.plan li.fired .plan-title { color: var(--muted); font-weight: 500; }
 .plan li.done::before { content: '\2713'; color: var(--go); }
 .quick-add { display: flex; gap: 8px; }
 

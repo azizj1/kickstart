@@ -40,9 +40,15 @@ describe('rollover', () => {
     expect(cards[0].status).toBe('archived');
   });
 
-  it('sends fired cards to the tray and remembers they were fired', () => {
-    const cards = open([card({ status: 'fired' })], '2026-11-11');
-    expect(cards[0]).toMatchObject({ status: 'expiring', expiringFrom: 'fired' });
+  it('sends an unfinished delegated card to the tray with its target', () => {
+    // given a card handed to Work AI yesterday and never marked done
+    const delegated = card({ target: 'workAi' });
+
+    // when the app opens the next day
+    const cards = open([delegated], '2026-11-11');
+
+    // then it is in the tray, still handed to Work AI
+    expect(cards[0]).toMatchObject({ status: 'expiring', expiringFrom: 'active', target: 'workAi' });
   });
 
   it('archives finished cards from earlier boards', () => {
@@ -71,6 +77,28 @@ describe('rollover', () => {
 });
 
 describe('canKeepAsIs', () => {
+  it('allows a delegated task at any age', () => {
+    // given a task handed to a person, written at time zero
+    const delegated = card({ createdAt: 0, target: 'person', personId: 'p1' });
+
+    // when checking it two days later
+    const allowed = canKeepAsIs(delegated, 2 * 24 * 60 * 60 * 1000);
+
+    // then it can be kept as is
+    expect(allowed).toBe(true);
+  });
+
+  it('refuses an old task he kept for himself', () => {
+    // given a task with no delegation target, written at time zero
+    const mine = card({ createdAt: 0, target: 'none' });
+
+    // when checking it two days later
+    const allowed = canKeepAsIs(mine, 2 * 24 * 60 * 60 * 1000);
+
+    // then it needs a smaller rewrite
+    expect(allowed).toBe(false);
+  });
+
   it('allows a card written one millisecond under 15 hours ago', () => {
     // given a card written at time zero
     const written = card({ createdAt: 0 });

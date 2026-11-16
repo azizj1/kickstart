@@ -6,7 +6,7 @@ import { CopyButton, PersonPicker, TARGETS, targetName } from './common';
 import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
-import { canKeepAsIs, isScheduledStep } from '../lib/rollover';
+import { canKeepAsIs, isDelegated, isScheduledStep } from '../lib/rollover';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -326,11 +326,11 @@ function TrayStep({ tray }: { tray: Card[] }) {
     <div className="tray">
       <h1>Left over from last time</h1>
       <p className="lede">
-        Anything you leave here is archived the next day you open Kickstart. To keep a task you never handed off, rewrite it smaller, or turn it into a new task.
+        Anything you leave here is archived the next day you open Kickstart. To keep a task that is yours, rewrite it smaller, or turn it into a new task.
       </p>
       {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
       {tray.map((c) =>
-        c.expiringFrom === 'fired' || (c.expiringFrom === 'sleeping' && !isScheduledStep(c)) ? <HandedOffTray key={c.id} card={c} /> : <TaskTray key={c.id} card={c} />,
+        c.kind === 'task' ? <TaskTray key={c.id} card={c} /> : <FollowUpTray key={c.id} card={c} />,
       )}
     </div>
   );
@@ -353,7 +353,76 @@ function ConvertForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
   );
 }
 
-/** A task he never handed off: done, drop, keep (rewritten smaller, or as is when written in the last 15 hours), hand off, or turn into a new task. */
+/**
+ * The Follow up [date] control for a delegated card: a follow up card today, or a check in on a later day
+ * with a send later message to schedule now. `control` sits in the card's row of exits; `form` goes below it.
+ */
+function useFollowUp(card: Card) {
+  const today = useApp((s) => s.today);
+  const person = useApp((s) => s.settings.roster.find((p) => p.id === card.personId));
+  const followToday = useApp((s) => s.trayFollowUpToday);
+  const followLater = useApp((s) => s.trayFollowUpLater);
+  const [date, setDate] = useState(today);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const who = targetName(card.target, person);
+  const subject = card.note ?? card.title;
+  const later = date > today;
+  const dateLabel = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : shortDay(date);
+  const template = `Hi${person ? ' ' + person.name.split(' ')[0] : ''}, checking in on this: ${subject}. Where does it stand?`;
+
+  const draftIt = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setDraft(await draftCheckIn(buildCtx(useApp.getState()), card, date));
+    } catch (e) {
+      setErr(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const control = (
+    <span className="follow">
+      <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>
+        {card.kind === 'responseCheck' ? 'Nudge again' : 'Follow up'}
+      </button>
+      <DatePicker value={date} min={today} today={today} onChange={setDate} label={dateLabel} ariaLabel="Pick the follow up day" className="datechip" />
+    </span>
+  );
+
+  const form = later ? (
+    <div className="tcard-form sendlater">
+      <p>
+        Schedule a send later message to {who} now, for {shortDay(date)} or the day before. Then you don't have to remember.
+      </p>
+      <textarea rows={3} value={draft || template} onChange={(e) => setDraft(e.target.value)} />
+      <div className="row">
+        <CopyButton text={draft || template} label="Copy message" className="btn" />
+        <button className="btn" disabled={busy} onClick={draftIt}>{busy ? 'Drafting' : 'Draft it with Claude'}</button>
+      </div>
+      {err && <p className="inline-error">{err}</p>}
+      <div className="row">
+        <button className="btn primary" onClick={() => followLater(card.id, date, true)}>Scheduled it</button>
+        <button className="btn" onClick={() => followLater(card.id, date, false)}>Just remind me {dateLabel}</button>
+      </div>
+      <p className="hint">
+        "Scheduled it" brings this back the day after, asking whether they responded.
+      </p>
+    </div>
+  ) : null;
+
+  return { who, control, form };
+}
+
+/**
+ * A task from an earlier day: done, drop, keep, or turn into a new task.
+ * One that is his keeps by a smaller rewrite (or as is when written in the last 15 hours) and can be given to someone else.
+ * A delegated one keeps as is and can be followed up.
+ */
 function TaskTray({ card }: { card: Card }) {
   const finish = useApp((s) => s.trayFinish);
   const keep = useApp((s) => s.trayKeep);
@@ -365,6 +434,8 @@ function TaskTray({ card }: { card: Card }) {
   const [err, setErr] = useState('');
   const [target, setTarget] = useState<Exclude<Target, 'none'>>('person');
   const [personId, setPersonId] = useState<string | undefined>(card.personId);
+  const delegated = isDelegated(card);
+  const follow = useFollowUp(card);
 
   const shrink = async () => {
     setBusy(true);
@@ -381,10 +452,23 @@ function TaskTray({ card }: { card: Card }) {
   return (
     <div className="tcard">
       {isScheduledStep(card) && <p className="tcard-kicker">A next step you saved for today</p>}
+      {delegated && !isScheduledStep(card) && <p className="tcard-kicker">You handed this to {follow.who}</p>}
       <p className="tcard-title">{card.title}</p>
       {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
       <CardHistory card={card} />
-      {mode === 'idle' && (
+      {mode === 'idle' && delegated && (
+        <>
+          <div className="row">
+            <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
+            <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
+            <button className="btn" onClick={() => keepAsIs(card.id)}>{isScheduledStep(card) ? 'Add to today' : 'Keep'}</button>
+            {follow.control}
+            <button className="btn" onClick={() => setMode('convert')}>Turn into a new task</button>
+          </div>
+          {follow.form}
+        </>
+      )}
+      {mode === 'idle' && !delegated && (
         <div className="row">
           <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
           <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
@@ -425,78 +509,27 @@ function TaskTray({ card }: { card: Card }) {
   );
 }
 
-/** A card he handed off earlier, or a follow up that has come due: done, follow up, or turn into a new task. */
-function HandedOffTray({ card }: { card: Card }) {
-  const today = useApp((s) => s.today);
-  const person = useApp((s) => s.settings.roster.find((p) => p.id === card.personId));
+/** A follow up or a "did they respond?" check that has come due: done, follow up again, or turn into a new task. */
+function FollowUpTray({ card }: { card: Card }) {
   const finish = useApp((s) => s.trayFinish);
-  const followToday = useApp((s) => s.trayFollowUpToday);
-  const followLater = useApp((s) => s.trayFollowUpLater);
   const [converting, setConverting] = useState(false);
-  const [date, setDate] = useState(today);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-
-  const who = targetName(card.target, person);
-  const subject = card.note ?? card.title;
+  const follow = useFollowUp(card);
   const isCheck = card.kind === 'responseCheck';
-  const later = date > today;
-  const dateLabel = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : shortDay(date);
-  const template = `Hi${person ? ' ' + person.name.split(' ')[0] : ''}, checking in on this: ${subject}. Where does it stand?`;
-
-  const draftIt = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      setDraft(await draftCheckIn(buildCtx(useApp.getState()), card, date));
-    } catch (e) {
-      setErr(explain(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="tcard">
-      <p className="tcard-kicker">
-        {isCheck ? `Did ${who} respond?` : card.kind === 'followup' ? `Follow up with ${who} is due` : `You handed this to ${who}`}
-      </p>
-      <p className="tcard-title">{subject}</p>
+      <p className="tcard-kicker">{isCheck ? `Did ${follow.who} respond?` : `Follow up with ${follow.who} is due`}</p>
+      <p className="tcard-title">{card.note ?? card.title}</p>
       <CardHistory card={card} />
       {converting && <ConvertForm card={card} onCancel={() => setConverting(false)} />}
       {!converting && (
-      <div className="row">
-        <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
-        <span className="follow">
-          <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>
-            {isCheck ? 'Nudge again' : 'Follow up'}
-          </button>
-<DatePicker value={date} min={today} today={today} onChange={setDate} label={dateLabel} ariaLabel="Pick the follow up day" className="datechip" />
-        </span>
-        <button className="btn" onClick={() => setConverting(true)}>Turn into a new task</button>
-      </div>
-      )}
-      {later && !converting && (
-        <div className="tcard-form sendlater">
-          <p>
-            Schedule a send later message to {who} now, for {shortDay(date)} or the day before. Then you don't have to remember.
-          </p>
-          <textarea rows={3} value={draft || template} onChange={(e) => setDraft(e.target.value)} />
-          <div className="row">
-            <CopyButton text={draft || template} label="Copy message" className="btn" />
-            <button className="btn" disabled={busy} onClick={draftIt}>{busy ? 'Drafting' : 'Draft it with Claude'}</button>
-          </div>
-          {err && <p className="inline-error">{err}</p>}
-          <div className="row">
-            <button className="btn primary" onClick={() => followLater(card.id, date, true)}>Scheduled it</button>
-            <button className="btn" onClick={() => followLater(card.id, date, false)}>Just remind me {dateLabel}</button>
-          </div>
-          <p className="hint">
-            "Scheduled it" brings this back the day after, asking whether they responded.
-          </p>
+        <div className="row">
+          <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
+          {follow.control}
+          <button className="btn" onClick={() => setConverting(true)}>Turn into a new task</button>
         </div>
       )}
+      {!converting && follow.form}
     </div>
   );
 }

@@ -12,7 +12,7 @@ You are building today's plan. Order the cards with this rule unless the user's 
 3. momentum: the remaining important cards that only the user can do, easiest (lowest aversion) first.
 4. low_importance: cards in the bottom half of importance that are not already handoffs. Each MUST get a verdict: delegate, defer, or drop. Be willing to say drop.
 
-Include every card on today's board that has status "active" exactly once. Do not include cards that are done, dropped, or already fired.
+Include every card on today's board that has status "active" exactly once. Do not include cards that are done or dropped.
 
 Challenges: you may challenge at most two "can't delegate" cards where you see a real, concrete way to hand it off. Only do this when you would bet on it. Give the suggestion in one sentence and a ready draft (message or prompt). Do not challenge the hard_start card unless the case is strong.
 

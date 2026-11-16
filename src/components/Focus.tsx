@@ -101,7 +101,7 @@ function Stage() {
       <CardHistory card={card} />
       {drafting === card.id
         ? <p className="settled-state">Claude is writing the draft</p>
-        : card.status === 'active' ? <StepAction step={step} card={card} /> : <SettledAction step={step} card={card} />}
+        : card.status === 'active' ? <StepAction key={card.id} step={step} card={card} /> : <SettledAction step={step} card={card} />}
     </section>
   );
 }
@@ -273,6 +273,8 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const editText = useApp((s) => s.editStepText);
   const running = useApp((s) => timerRunning(s, card.id));
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const copied = useApp((s) => s.copiedStep);
+  const [copiedOnce, setCopiedOnce] = useState(false);
 
   const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
   const verdictOnly = step.actionType === 'none';
@@ -295,11 +297,16 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
             <button
               className="btn hot big"
               onClick={async () => {
-                if (await copyText(draftRef.current?.value ?? step.actionText)) finish(card.id, 'fired');
+                if (await copyText(draftRef.current?.value ?? step.actionText)) {
+                  setCopiedOnce(true);
+                  copied(card.id);
+                }
               }}
             >
-              {step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
+              {copiedOnce ? 'Copy again' : step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
             </button>
+            <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Done</button>
+            <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>
             {!running && <StepTimer step={step} card={card} solo={false} />}
           </div>
         </div>
@@ -335,8 +342,6 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
 
       {!(running && !isHandoff) && (
         <div className="stage-foot">
-          {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => finish(card.id, 'done')}>Mark done</button>}
-          {!verdictOnly && step.actionType !== 'timer' && <button className="link onink" onClick={() => next(card.id)}>Done, next step</button>}
           {!verdictOnly && otherDay('Do different day', 'link onink')}
           {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
         </div>
@@ -347,20 +352,16 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
 
 const draftRows = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.length / 70) + text.split('\n').length));
 
-/** A step looked at from the plan list after it was finished, handed off, or dropped. */
+/** A step looked at from the plan list after it was finished or dropped. */
 function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
   const reopen = useApp((s) => s.reopenCard);
-  const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);
-  const running = useApp((s) => timerRunning(s, card.id));
-  const fired = card.status === 'fired';
   const hasText = step.actionText.trim().length > 0;
   return (
     <div className="action">
       <p className="settled-state">
-        {card.status === 'done' ? 'Done.' : card.status === 'dropped' ? 'Dropped.' : `Handed to ${step.recipient || 'someone'}. Waiting on the result.`}
+        {card.status === 'done' ? 'Done.' : 'Dropped.'}
       </p>
-      {fired && running && <StepTimer step={step} card={card} solo={false} />}
       {hasText && (
         <>
           <label htmlFor="draft-ro">
@@ -371,10 +372,7 @@ function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
       )}
       <div className="row">
         {hasText && step.actionType !== 'timer' && <CopyButton text={step.actionText} label="Copy again" className="btn onink big" />}
-        {fired && <button className="btn hot big" onClick={() => finish(card.id, 'done')}>It came back, done</button>}
-        {fired && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
         {card.status === 'done' && <button className="btn onink big" onClick={() => next(card.id)}>Next step</button>}
-        {fired && !running && <StepTimer step={step} card={card} solo={false} />}
         <button className="btn onink big" onClick={() => reopen(card.id)}>Reopen</button>
       </div>
     </div>
@@ -387,7 +385,6 @@ function AllClear() {
   const day = useApp((s) => s.day);
   const board = boardCards({ cards, today });
   const done = board.filter((c) => c.status === 'done').length;
-  const fired = board.filter((c) => c.status === 'fired').length;
   const mins = day.firstStartAt && day.plan ? Math.max(0, Math.round((day.firstStartAt - day.plan.generatedAt) / 60000)) : null;
   return (
     <section className="stage clear">
@@ -398,10 +395,8 @@ function AllClear() {
       </p>
       <ul className="clear-stats">
         <li><b>{done}</b> done</li>
-        <li><b>{fired}</b> handed off</li>
         {mins !== null && <li><b>{mins < 1 ? '<1' : mins}</b> {mins === 1 ? 'minute' : 'minutes'} to get started</li>}
       </ul>
-      {fired > 0 && <p className="clear-note">Handed off cards come back in the tray next time, so you can check they landed.</p>}
     </section>
   );
 }
@@ -449,13 +444,13 @@ function PlanList() {
         {plan.steps.map((st) => {
           const c = cards.find((x) => x.id === st.cardId);
           if (!c) return null;
-          const state = c.status === 'done' ? 'done' : c.status === 'fired' ? 'fired' : c.status === 'dropped' ? 'dropped' : 'open';
+          const state = c.status === 'done' ? 'done' : c.status === 'dropped' ? 'dropped' : 'open';
           return (
             <li key={st.cardId + (flash[st.cardId] ?? '')} className={`${state}${nowId === st.cardId ? ' now' : ''}${shownId === st.cardId ? ' shown' : ''}${flash[st.cardId] ? ' flash' : ''}`}>
               <button className="plan-row" onClick={() => setPeek(st.cardId === nowId ? null : st.cardId)} aria-current={shownId === st.cardId}>
                 <span className="plan-title">{c.title}</span>
                 <span className="plan-meta">
-                  {state === 'open' ? GROUP[st.group] : state === 'fired' ? `Handed to ${st.recipient || 'someone'}` : state === 'done' ? 'Done' : 'Dropped'}
+                  {state === 'open' ? GROUP[st.group] : state === 'done' ? 'Done' : 'Dropped'}
                 </span>
               </button>
               <CardHistory card={c} />
@@ -501,7 +496,7 @@ function BoardTab() {
   return (
     <div className="side-body">
       <Matrix cards={boardCards({ cards, today })} highlightId={now} flash={flash} onPlace={(id, x, y) => patchCard(id, { x, y })} />
-      <p className="hint">Faded cards are finished or handed off. The outlined one is the current step.</p>
+      <p className="hint">Faded cards are finished. The outlined one is the current step.</p>
     </div>
   );
 }

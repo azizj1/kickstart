@@ -21,7 +21,7 @@ export function cloudBackend(uid: string): Backend {
   const userRef = doc(db, 'users', uid);
   const cardsCol = collection(db, 'users', uid, 'cards');
   const dayRef = (day: Day) => doc(db, 'users', uid, 'days', day);
-  const live = ['active', 'fired', 'done', 'dropped', 'expiring', 'sleeping'];
+  const live = ['active', 'done', 'dropped', 'expiring', 'sleeping'];
 
   return {
     mode: 'cloud',

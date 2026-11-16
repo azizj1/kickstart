@@ -39,7 +39,7 @@ interface Snapshot {
   learnings: Settings['learnings'];
 }
 
-/** Who a next step goes to when it is handed off. */
+/** Who a next step goes to when it is delegated. */
 export interface HandOff {
   target: Exclude<Target, 'none'>;
   personId?: string;
@@ -105,7 +105,8 @@ interface State {
 
   // plan and focus
   buildPlan(): Promise<void>;
-  finishStep(cardId: string, status: 'done' | 'fired' | 'dropped'): void;
+  finishStep(cardId: string, status: 'done' | 'dropped'): void;
+  copiedStep(cardId: string): void;
   reopenCard(cardId: string): void;
   moveToDay(cardId: string, day: Day): void;
   editStepText(cardId: string, text: string): void;
@@ -140,7 +141,7 @@ const live = (s: State) => s.backend!;
 /** Cards on today's board, in the order they were written. */
 export const boardCards = (s: Pick<State, 'cards' | 'today'>): Card[] =>
   s.cards
-    .filter((c) => c.boardDay === s.today && ['active', 'fired', 'done', 'dropped'].includes(c.status))
+    .filter((c) => c.boardDay === s.today && ['active', 'done', 'dropped'].includes(c.status))
     .sort((a, b) => a.createdAt - b.createdAt);
 
 export const trayCards = (s: Pick<State, 'cards'>): Card[] =>
@@ -266,7 +267,7 @@ export const useApp = create<State>((set, get) => {
   const patchStep = (cardId: string, patch: Partial<PlanStep>) =>
     putPlan((p) => ({ ...p, steps: p.steps.map((st) => (st.cardId === cardId ? { ...st, ...patch } : st)) }));
 
-  /** The handed off card is archived and a follow up card for it goes on today's board. */
+  /** The delegated card is archived and a follow up card for it goes on today's board. */
   const followUpNow = (c: Card): Card[] => {
     const person = get().settings.roster.find((p) => p.id === c.personId);
     const who = person?.name ?? (c.target === 'workAi' ? 'Work AI' : c.target === 'personalAi' ? 'Personal AI' : 'them');
@@ -706,8 +707,19 @@ export const useApp = create<State>((set, get) => {
       const c = card(cardId);
       if (!c) return;
       const now = Date.now();
-      putCards([{ ...c, status, completedAt: status === 'done' ? now : c.completedAt, firedAt: status === 'fired' ? now : c.firedAt }]);
+      putCards([{ ...c, status, completedAt: status === 'done' ? now : c.completedAt }]);
       if (status !== 'dropped') markStarted();
+      if (get().timer?.cardId === cardId) set({ timer: null });
+      set({ peekId: null });
+    },
+
+    copiedStep(cardId) {
+      // The draft is copied and the card stays open; its step goes to the end so the next one comes up.
+      putPlan((p) => {
+        const step = p.steps.find((s) => s.cardId === cardId);
+        return step ? { ...p, steps: [...p.steps.filter((s) => s.cardId !== cardId), step] } : p;
+      });
+      markStarted();
       if (get().timer?.cardId === cardId) set({ timer: null });
       set({ peekId: null });
     },
@@ -771,7 +783,7 @@ export const useApp = create<State>((set, get) => {
     startContinue(cardId) {
       const c = card(cardId);
       if (!c) return;
-      if (c.status === 'active' || c.status === 'fired') {
+      if (c.status === 'active') {
         putCards([{ ...c, status: 'done', completedAt: Date.now() }]);
         markStarted();
       }
@@ -880,7 +892,7 @@ export const useApp = create<State>((set, get) => {
     loadArchived: () => live(get()).loadArchived(),
 
     restoreCard(c) {
-      const back: Card = { ...c, status: 'active', boardDay: get().today, x: null, y: null, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined, completedAt: undefined, firedAt: undefined, endedAs: undefined };
+      const back: Card = { ...c, status: 'active', boardDay: get().today, x: null, y: null, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined, completedAt: undefined, endedAs: undefined };
       putCards([back]);
       // If today's plan already exists, give the restored card a step so it shows up in the focus view.
       putPlan((p) => (p.steps.some((s) => s.cardId === back.id) ? p : { ...p, steps: [...p.steps, fallbackStep(back)] }));

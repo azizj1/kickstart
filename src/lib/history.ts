@@ -1,4 +1,5 @@
 import type { Card, Person, Revision, RevisionReason } from '../types';
+import { isDelegated } from './rollover';
 
 /** One earlier version of a card's text. */
 export interface Version {
@@ -31,7 +32,7 @@ export function keepRevision(prev: Card, next: Card, reason: RevisionReason, at:
 }
 
 const context = (c: Card, people: Person[]): string | undefined => {
-  if (c.firedAt || c.expiringFrom === 'fired') {
+  if (isDelegated(c)) {
     const who =
       c.target === 'workAi' ? 'Work AI'
       : c.target === 'personalAi' ? 'Personal AI'

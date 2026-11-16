@@ -39,8 +39,8 @@ Firebase is configured, so the app asks for Google sign in. To try things withou
 ## How the days connect
 
 * Unfinished cards do not carry over. On your next open they sit in the **Expiring tray** for that one session, then they are archived.
-* To keep a task you never handed off, you rewrite it smaller.
-* A card you handed off comes back asking whether it landed, with the option to follow up on a date you pick.
+* To keep a task that is yours, you rewrite it smaller.
+* A task you handed to someone or an AI can be kept as is, or followed up on a date you pick.
 * The Archive page holds everything that left the board, and any card can be restored.
 
 ## Commands

@@ -183,10 +183,10 @@ describe('done, next step', () => {
     ]);
   });
 
-  it('continues a handed off card opened from the plan list', async () => {
+  it('continues a delegated card opened from the plan list', async () => {
     // given a card handed to the Work AI earlier today
-    const fired = boardCard({ id: 'a', title: 'Ask the Work AI for the numbers', status: 'fired', target: 'workAi', firedAt: 5 });
-    const { backend } = memoryBackend([fired, boardCard({ id: 'b', createdAt: 1 })], plannedDay(['a', 'b']));
+    const delegated = boardCard({ id: 'a', title: 'Ask the Work AI for the numbers', target: 'workAi' });
+    const { backend } = memoryBackend([delegated, boardCard({ id: 'b', createdAt: 1 })], plannedDay(['a', 'b']));
     await app().init(backend, null);
 
     // when he presses done, next step on it and adds the next step
@@ -195,7 +195,7 @@ describe('done, next step', () => {
 
     // then the handoff is done with its details intact and the next step is his own, right after it
     const next = cardTitled('Check the numbers against the sheet');
-    expect(app().cards.find((c) => c.id === 'a')).toMatchObject({ status: 'done', target: 'workAi', firedAt: 5 });
+    expect(app().cards.find((c) => c.id === 'a')).toMatchObject({ status: 'done', target: 'workAi' });
     expect(next).toMatchObject({ target: 'none', parentId: 'a' });
     expect(planIds()).toEqual(['a', next.id, 'b']);
   });
@@ -244,5 +244,33 @@ describe('done, next step', () => {
       expect(app().error).toBe('Network down');
       expect(app().drafting).toBeNull();
     });
+  });
+});
+
+describe('copying a handoff draft', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 12, 9, 0));
+    const handoff = boardCard({ id: 'a', title: 'Ask the Work AI for the numbers', target: 'workAi' });
+    const { backend } = memoryBackend([handoff, boardCard({ id: 'b', createdAt: 1 }), boardCard({ id: 'c', createdAt: 2 })], plannedDay(['a', 'b', 'c']));
+    await app().init(backend, null);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps the card open and brings up the next step', () => {
+    // given the handoff is the step on the stage
+    const before = currentStep(app())?.cardId;
+
+    // when he copies its draft
+    app().copiedStep('a');
+
+    // then the card is still open, its step is last, and the next step is on the stage
+    expect(before).toBe('a');
+    expect(app().cards.find((c) => c.id === 'a')).toMatchObject({ status: 'active' });
+    expect(planIds()).toEqual(['b', 'c', 'a']);
+    expect(currentStep(app())?.cardId).toBe('b');
   });
 });

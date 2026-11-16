@@ -20,7 +20,7 @@ const memoryBackend = (cards: Card[], day: DayDoc) => {
 
 const trayCard = (over: Partial<Card>): Card => ({
   id: 'old', title: 't', kind: 'task', status: 'expiring', boardDay: '2026-11-11', createdAt: 0,
-  x: 0.5, y: 0.5, target: 'none', generation: 0, expiringSince: '2026-11-12', expiringFrom: 'fired', ...over,
+  x: 0.5, y: 0.5, target: 'workAi', generation: 0, expiringSince: '2026-11-12', expiringFrom: 'active', ...over,
 });
 
 describe('turning a tray card into a new task', () => {
@@ -37,7 +37,7 @@ describe('turning a tray card into a new task', () => {
     // given a card handed to a person yesterday, placed on the matrix, now in the tray
     const old = trayCard({
       title: 'Ask Priya for the Q4 numbers', x: 0.8, y: 0.9,
-      target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high', firedAt: 1,
+      target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high',
     });
     const { backend } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
@@ -60,7 +60,7 @@ describe('turning a tray card into a new task', () => {
   it('marks the old card done with its text and delegation details intact', async () => {
     // given a card handed to a person yesterday, now in the tray
     const old = trayCard({
-      title: 'Ask Priya for the Q4 numbers', target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high', firedAt: 1,
+      title: 'Ask Priya for the Q4 numbers', target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high',
     });
     const { backend, saved } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
@@ -71,13 +71,13 @@ describe('turning a tray card into a new task', () => {
     // then the old card is saved as done and the tray is empty
     expect(saved.get('old')).toMatchObject({
       status: 'done', completedAt: new Date(2026, 10, 12, 9, 0).getTime(), endedAs: 'Done, turned into a new task', title: 'Ask Priya for the Q4 numbers',
-      target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high', firedAt: 1,
+      target: 'person', personId: 'p1', how: 'She owns the sheet', confidence: 'high',
     });
     expect(trayCards(useApp.getState())).toEqual([]);
   });
 
   it('carries the rewrite count over unchanged', async () => {
-    // given a handed off tray card that was rewritten smaller twice before it was handed off
+    // given a delegated tray card that was rewritten smaller twice before it was delegated
     const old = trayCard({ generation: 2 });
     const { backend } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
@@ -103,9 +103,9 @@ describe('turning a tray card into a new task', () => {
     expect(saved.get('old')).toMatchObject({ status: 'done', kind: 'responseCheck', endedAs: 'Done, turned into a new task' });
   });
 
-  it('converts a task he never handed off the same way', async () => {
-    // given an unfinished task from yesterday that was never handed off
-    const old = trayCard({ title: 'Call the plumber 555 0100', expiringFrom: 'active' });
+  it('converts a task he kept for himself the same way', async () => {
+    // given an unfinished task from yesterday with no delegation target
+    const old = trayCard({ title: 'Call the plumber 555 0100', target: 'none' });
     const { backend, saved } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
 
@@ -118,7 +118,7 @@ describe('turning a tray card into a new task', () => {
   });
 
   it('starts the ritual clock', async () => {
-    // given a handed off tray card and a morning with nothing done yet
+    // given a delegated tray card and a morning with nothing done yet
     const { backend } = memoryBackend([trayCard({})], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
 
@@ -130,7 +130,7 @@ describe('turning a tray card into a new task', () => {
   });
 
   it('does nothing when the new title is blank', async () => {
-    // given a handed off tray card
+    // given a delegated tray card
     const { backend } = memoryBackend([trayCard({})], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
 

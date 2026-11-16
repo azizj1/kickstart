@@ -87,7 +87,7 @@ describe('cardHistory', () => {
 
   it('says who an ancestor was handed to', () => {
     // given a card that was handed to Work AI and later turned into a new task
-    const handed = card({ id: 'a', title: 'Summarise the incident thread', createdAt: 1000, status: 'archived', target: 'workAi', firedAt: 1200, endedAs: 'Turned into a new task' });
+    const handed = card({ id: 'a', title: 'Summarise the incident thread', createdAt: 1000, status: 'archived', target: 'workAi', endedAs: 'Turned into a new task' });
     const next = card({ id: 'b', title: 'Send the summary to the team', createdAt: 9000, parentId: 'a' });
 
     // when asking for the history of the new task
@@ -101,7 +101,7 @@ describe('cardHistory', () => {
 
   it('names the person an ancestor was handed to', () => {
     // given a card handed to Sam that came back through the tray
-    const handed = card({ id: 'a', title: 'Fix the flaky deploy', createdAt: 1000, status: 'archived', target: 'person', personId: 'p1', expiringFrom: 'fired' });
+    const handed = card({ id: 'a', title: 'Fix the flaky deploy', createdAt: 1000, status: 'archived', target: 'person', personId: 'p1', expiringFrom: 'active' });
     const next = card({ id: 'b', title: 'Pair with Sam on the deploy', createdAt: 9000, parentId: 'a' });
 
     // when asking for the history with the roster
@@ -126,7 +126,7 @@ describe('cardHistory', () => {
 
   it('leaves out a parent whose title a follow up carries as its note', () => {
     // given a follow up card that keeps the original task as its note
-    const task = card({ id: 'a', title: 'Review the budget', createdAt: 1000, status: 'archived', firedAt: 1100, endedAs: 'Followed up' });
+    const task = card({ id: 'a', title: 'Review the budget', createdAt: 1000, status: 'archived', target: 'person', endedAs: 'Followed up' });
     const follow = card({ id: 'b', kind: 'followup', title: 'Check in with Sam about: Review the budget', note: 'Review the budget', createdAt: 2000, parentId: 'a' });
 
     // when asking for the history of the follow up

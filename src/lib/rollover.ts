@@ -4,7 +4,7 @@ import type { Card, Day } from '../types';
  * The Expiring tray rules (plan.md section 4). Runs every time the app opens on local day D.
  *
  *  1. A card that entered the tray on a day before D is archived.
- *  2. An unfinished card (active or fired) from a board before D enters the tray, stamped with D.
+ *  2. An active card from a board before D enters the tray, stamped with D.
  *  3. A sleeping card whose wake day is D or earlier enters the tray, stamped with D.
  *  Finished cards (done, dropped) from earlier boards are archived so the board starts clean,
  *  keeping any `endedAs` already recorded on them.
@@ -32,7 +32,7 @@ export function rollover(cards: Card[], d: Day): Card[] {
     }
     if (c.boardDay >= d) continue;
 
-    if (c.status === 'active' || c.status === 'fired') {
+    if (c.status === 'active') {
       changed.push({ ...c, status: 'expiring', expiringSince: d, expiringFrom: c.status });
     } else if (c.status === 'done' || c.status === 'dropped') {
       changed.push({ ...c, status: 'archived', endedAs: c.endedAs ?? (c.status === 'done' ? 'Done' : 'Dropped') });
@@ -45,13 +45,20 @@ export function rollover(cards: Card[], d: Day): Card[] {
 export const KEEP_AS_IS_HOURS = 15;
 
 /**
- * True when the card's text was written less than 15 hours before `now`, or the card is a scheduled next step. Such a card was added
- * late the day before with today in mind, so it can be kept without a smaller rewrite.
+ * True when the card can leave the tray without a smaller rewrite:
+ *  * it is delegated: the work sits with someone else, so its size is not what held it up;
+ *  * it is a scheduled next step;
+ *  * its text was written less than 15 hours before `now`, late the day before with today in mind.
  * `createdAt` is the time the text was written: a smaller rewrite is a new card with a new
  * `createdAt`, and a handoff copy carries the `createdAt` of the card it copies.
  */
 export function canKeepAsIs(card: Card, now: number): boolean {
-  return isScheduledStep(card) || now - card.createdAt < KEEP_AS_IS_HOURS * 60 * 60 * 1000;
+  return isDelegated(card) || isScheduledStep(card) || now - card.createdAt < KEEP_AS_IS_HOURS * 60 * 60 * 1000;
+}
+
+/** A task he gave a delegation target: a person, Work AI, or Personal AI. */
+export function isDelegated(card: Card): boolean {
+  return card.kind === 'task' && !!card.target && card.target !== 'none';
 }
 
 /**

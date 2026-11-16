@@ -5,7 +5,6 @@ export type Confidence = 'low' | 'medium' | 'high';
 export type CardKind = 'task' | 'followup' | 'responseCheck';
 export type CardStatus =
   | 'active' // on today's board, not finished
-  | 'fired' // handed off (message sent or prompt pasted), waiting on someone or something
   | 'done'
   | 'dropped'
   | 'expiring' // in the Expiring tray
@@ -45,7 +44,6 @@ export interface Card {
   generation: number; // how many times this task has been rewritten to keep it
   revisions?: Revision[]; // earlier text of this same card, oldest first
   startedAt?: number;
-  firedAt?: number;
   completedAt?: number;
   endedAs?: string; // what became of it, recorded when it is archived (shown on the Archive page)
 }
