@@ -1,0 +1,32 @@
+# Kickstart: decision log
+
+One row per decision, in the order they were made. The plan.md section named in each row holds the current rule. When a decision is made or changed, add a row here and update that section of `plan.md`.
+
+| # | Question | Decision | plan.md |
+| --- | --- | --- | --- |
+| 1 | Triage or activation? | Mostly activation, some triage. Ritual under 5 minutes. Every task ends in a ready action. 5 minute starter timer. | 1 |
+| 2 | Work content boundary | Built in Claude sees everything. Work AI is routing only. | 3 |
+| 3 | How a static site calls the LLM | Own Claude API key in Firestore, direct browser calls. | 6 |
+| 4 | Second matrix | Dropped. | 8 |
+| 5 | Delegation capture | One tap target, then "How?" and confidence for delegatable cards. Claude may challenge two Can't delegate cards. Delegation pass comes after the matrix. | 2.1, 2.2 |
+| 6 | Ordering rule | Rule C: handoffs, one hard start, momentum, verdicts. | 2.2 |
+| 7 | Unfinished tasks | Expiring tray with archive on the following open; keeping requires a smaller rewrite; lineage tracked. | 4 |
+| 8 | Delegated cards next day | Tray with done, drop, keep (no smaller rewrite), "follow up [date]", and turn into a new task; send later hint; "did they respond?" card the day after a scheduled send. | 4.1 |
+| 9 | Chat agent power | Editor with immediate changes and undo; daily reset. | 2.4 |
+| 10 | Standing context | Settings plus learning memory. | 5 |
+| 11 | Memory visibility | One visible, editable page; Claude writes only its part plus roster additions; size capped. | 5 |
+| 12 | Plan screen | Focus view, one step at a time. | 2.3 |
+| 13 | Stack | React, TypeScript, Vite, GitHub Pages. | 6 |
+| 14 | Name and location | Kickstart, in `~/projects/kickstart`. | |
+| 15 | Ritual clock | Counts only time the page is open and visible; a refresh resumes from the saved total. Durations read as "5m 30s". | 2.1 |
+| 16 | Card history | Every earlier version of a card's text stays recoverable and shows behind a quiet History control. | 4.3 |
+| 17 | Turn into a new task | Any tray card can become a new task; the old card is marked done and stays as the new card's history. Rewrite count carries over unchanged. | 4.1 |
+| 18 | Keep as is | A tray card written less than 15 hours ago can go back on today's board unchanged. | 4.1 |
+| 19 | Pointing the chat at a card | Highlighting text on a card opens a small box that sends a chat message with the card and the highlighted text attached. | 2.4 |
+| 20 | Timer start | Going to an open step starts the 5 minutes on its own after a 10 second count; clicking during the count holds it off. | 2.3 |
+| 21 | Context for Claude | Each card has an optional context field, written by Claude when it tidies a long dump line, and edited in the delegation step. Claude sees it on every call and saves lasting definitions from it to memory. | 2.1, 5 |
+| 22 | Done, next step | A card that was one step of a bigger task is finished with "Done, next step": he types the next step, and the new card descends from the old one. The bigger task is not stored. Mine by default, hand off on request. Shows now, later today, or in the tray on a later day. Rewrite count carries over unchanged. | 2.3 |
+| 23 | Upcoming page | Sleeping cards are listed on their own tab, where he can move the day, bring one to today, or drop it. The chat agent does not see them. | 4.2 |
+| 24 | Visual theme | Morning paper, chosen 2026-11-14 over all dark and a tidied current look. Matrix labels straight across, descriptive corners, larger important and hated corner drawn without changing stored positions. Themed date picker replaces native date inputs. | 2.1, 6.3 |
+| 25 | Do different day | Setting a step aside means picking the day it comes back (Tomorrow first). The card sleeps until then, shows on Upcoming, and wakes into the tray where it can be kept as is. Each move is counted and shown to Claude. | 2.3, 4.2 |
+| 26 | The plan follows the board | Once the plan exists, every active card on today's board has a step: a card that lands later gets a placeholder 5 minute step at the end, and a card that leaves the board loses its step. Decided 2026-11-15. | 2.3 |
