@@ -80,3 +80,29 @@ export function keepAsIs(card: Card, today: Day, now: number): Card | null {
   if (card.status !== 'expiring' || !canKeepAsIs(card, now)) return null;
   return toBoard(card, today);
 }
+
+export type TrayExit = 'done' | 'drop' | 'keepSmaller' | 'keepAsIs' | 'handOff' | 'followUp' | 'convert';
+
+/**
+ * The ways out of the tray for a card, in the order they show (plan.md section 4.1).
+ *
+ *   his task         done, drop, keep smaller, keep as is (under 15 hours), hand off, new task
+ *   delegated task   done, drop, keep, follow up, new task
+ *   scheduled step   as above for its owner, with keep as is labelled "Add to today" at any age
+ *   follow up        it came back (done), follow up again, new task
+ */
+export function trayExits(card: Card, now: number): { exit: TrayExit; label: string }[] {
+  const followUp = card.kind !== 'task';
+  const check = card.kind === 'responseCheck';
+  const delegated = isDelegated(card);
+  const exits: [TrayExit, string, boolean][] = [
+    ['done', check ? 'They responded, done' : followUp ? 'It came back, done' : 'Done', true],
+    ['drop', 'Drop', !followUp],
+    ['keepSmaller', 'Keep, but smaller', !followUp && !delegated],
+    ['keepAsIs', isScheduledStep(card) ? 'Add to today' : delegated ? 'Keep' : 'Keep as is', !followUp && canKeepAsIs(card, now)],
+    ['handOff', 'Hand it off', !followUp && !delegated],
+    ['followUp', check ? 'Nudge again' : 'Follow up', followUp || delegated],
+    ['convert', 'Turn into a new task', true],
+  ];
+  return exits.filter(([, , shown]) => shown).map(([exit, label]) => ({ exit, label }));
+}

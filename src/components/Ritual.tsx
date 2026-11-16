@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { CopyButton, PersonPicker, TARGETS } from './common';
-import { targetName } from '../lib/cards';
+import { followUpSubject, targetName } from '../lib/cards';
 import { CardHistory } from './History';
 import { addDays, shortDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
-import { canKeepAsIs, isDelegated, isScheduledStep } from '../lib/rollover';
+import { isDelegated, isScheduledStep, trayExits, type TrayExit } from '../lib/rollover';
 import { draftCheckIn, shrinkCard } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, Confidence, RitualStep, Target } from '../types';
@@ -330,9 +330,107 @@ function TrayStep({ tray }: { tray: Card[] }) {
         Anything you leave here is archived the next day you open Kickstart. To keep a task that is yours, rewrite it smaller, or turn it into a new task.
       </p>
       {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
-      {tray.map((c) =>
-        c.kind === 'task' ? <TaskTray key={c.id} card={c} /> : <FollowUpTray key={c.id} card={c} />,
+      {tray.map((c) => <TrayCard key={c.id} card={c} />)}
+    </div>
+  );
+}
+
+type TrayForm = 'keepSmaller' | 'handOff' | 'convert';
+
+/** A card left over from an earlier day, with the exits `trayExits` gives it. */
+function TrayCard({ card }: { card: Card }) {
+  const finish = useApp((s) => s.trayFinish);
+  const keepAsIs = useApp((s) => s.trayKeepAsIs);
+  const [form, setForm] = useState<TrayForm | null>(null);
+  const follow = useFollowUp(card);
+  const close = () => setForm(null);
+
+  const kicker =
+    card.kind === 'responseCheck' ? `Did ${follow.who} respond?`
+    : card.kind === 'followup' ? `Follow up with ${follow.who} is due`
+    : isScheduledStep(card) ? 'A next step you saved for today'
+    : isDelegated(card) ? `You handed this to ${follow.who}`
+    : null;
+
+  const button = (exit: TrayExit, label: string) => {
+    if (exit === 'followUp') return <Fragment key={exit}>{follow.control(label)}</Fragment>;
+    const onClick =
+      exit === 'done' ? () => finish(card.id, 'done')
+      : exit === 'drop' ? () => finish(card.id, 'dropped')
+      : exit === 'keepAsIs' ? () => keepAsIs(card.id)
+      : () => setForm(exit);
+    return <button key={exit} className="btn" onClick={onClick}>{label}</button>;
+  };
+
+  return (
+    <div className="tcard">
+      {kicker && <p className="tcard-kicker">{kicker}</p>}
+      <p className="tcard-title">{followUpSubject(card)}</p>
+      {card.kind === 'task' && card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
+      <CardHistory card={card} />
+      {form === null && (
+        <>
+          <div className="row">{trayExits(card, Date.now()).map(({ exit, label }) => button(exit, label))}</div>
+          {follow.form}
+        </>
       )}
+      {form === 'keepSmaller' && <KeepSmallerForm card={card} onCancel={close} />}
+      {form === 'handOff' && <HandOffForm card={card} onCancel={close} />}
+      {form === 'convert' && <ConvertForm card={card} onCancel={close} />}
+    </div>
+  );
+}
+
+/** Keep a task by rewriting it smaller, sized to finish today. */
+function KeepSmallerForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
+  const keep = useApp((s) => s.trayKeep);
+  const [smaller, setSmaller] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const shrink = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      setSmaller(await shrinkCard(buildCtx(useApp.getState()), card));
+    } catch (e) {
+      setErr(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="tcard-form">
+      <label htmlFor={'sm' + card.id}>What is a smaller version you can finish today?</label>
+      <input id={'sm' + card.id} autoFocus value={smaller} onChange={(e) => setSmaller(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && keep(card.id, smaller)} />
+      <div className="row">
+        <button className="btn primary" disabled={!smaller.trim()} onClick={() => keep(card.id, smaller)}>Keep this version</button>
+        <button className="btn" disabled={busy} onClick={shrink}>{busy ? 'Thinking' : 'Shrink it for me'}</button>
+        <button className="link" onClick={onCancel}>Cancel</button>
+      </div>
+      {err && <p className="inline-error">{err}</p>}
+    </div>
+  );
+}
+
+/** Give a task to a person or an AI; it moves to today's board as a handoff. */
+function HandOffForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
+  const handOff = useApp((s) => s.trayHandOff);
+  const [target, setTarget] = useState<Exclude<Target, 'none'>>('person');
+  const [personId, setPersonId] = useState<string | undefined>(card.personId);
+  return (
+    <div className="tcard-form">
+      <div className="seg" role="group" aria-label="Hand it to">
+        {TARGETS.filter((t) => t.id !== 'none').map((t) => (
+          <button key={t.id} className={target === t.id ? 'on' : ''} onClick={() => setTarget(t.id as Exclude<Target, 'none'>)}>{t.label}</button>
+        ))}
+      </div>
+      {target === 'person' && <PersonPicker value={personId} onPick={setPersonId} />}
+      <div className="row">
+        <button className="btn primary" disabled={target === 'person' && !personId} onClick={() => handOff(card.id, target, personId)}>Move to today</button>
+        <button className="link" onClick={onCancel}>Cancel</button>
+      </div>
     </div>
   );
 }
@@ -355,8 +453,9 @@ function ConvertForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
 }
 
 /**
- * The Follow up [date] control for a delegated card: a follow up card today, or a check in on a later day
- * with a send later message to schedule now. `control` sits in the card's row of exits; `form` goes below it.
+ * The Follow up [date] control for a delegated card or a due follow up: a follow up card today, or a
+ * check in on a later day with a send later message to schedule now. `control` sits in the card's
+ * row of exits; `form` goes below it.
  */
 function useFollowUp(card: Card) {
   const today = useApp((s) => s.today);
@@ -369,10 +468,9 @@ function useFollowUp(card: Card) {
   const [err, setErr] = useState('');
 
   const who = targetName(card.target, person);
-  const subject = card.note ?? card.title;
   const later = date > today;
   const dateLabel = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : shortDay(date);
-  const template = `Hi${person ? ' ' + person.name.split(' ')[0] : ''}, checking in on this: ${subject}. Where does it stand?`;
+  const template = `Hi${person ? ' ' + person.name.split(' ')[0] : ''}, checking in on this: ${followUpSubject(card)}. Where does it stand?`;
 
   const draftIt = async () => {
     setBusy(true);
@@ -386,11 +484,9 @@ function useFollowUp(card: Card) {
     }
   };
 
-  const control = (
+  const control = (label: string) => (
     <span className="follow">
-      <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>
-        {card.kind === 'responseCheck' ? 'Nudge again' : 'Follow up'}
-      </button>
+      <button className="btn" onClick={() => !later && followToday(card.id)} disabled={later}>{label}</button>
       <DatePicker value={date} min={today} today={today} onChange={setDate} label={dateLabel} ariaLabel="Pick the follow up day" className="datechip" />
     </span>
   );
@@ -417,120 +513,4 @@ function useFollowUp(card: Card) {
   ) : null;
 
   return { who, control, form };
-}
-
-/**
- * A task from an earlier day: done, drop, keep, or turn into a new task.
- * One that is his keeps by a smaller rewrite (or as is when written in the last 15 hours) and can be given to someone else.
- * A delegated one keeps as is and can be followed up.
- */
-function TaskTray({ card }: { card: Card }) {
-  const finish = useApp((s) => s.trayFinish);
-  const keep = useApp((s) => s.trayKeep);
-  const keepAsIs = useApp((s) => s.trayKeepAsIs);
-  const handOff = useApp((s) => s.trayHandOff);
-  const [mode, setMode] = useState<'idle' | 'keep' | 'handoff' | 'convert'>('idle');
-  const [smaller, setSmaller] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [target, setTarget] = useState<Exclude<Target, 'none'>>('person');
-  const [personId, setPersonId] = useState<string | undefined>(card.personId);
-  const delegated = isDelegated(card);
-  const follow = useFollowUp(card);
-
-  const shrink = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      setSmaller(await shrinkCard(buildCtx(useApp.getState()), card));
-    } catch (e) {
-      setErr(explain(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="tcard">
-      {isScheduledStep(card) && <p className="tcard-kicker">A next step you saved for today</p>}
-      {delegated && !isScheduledStep(card) && <p className="tcard-kicker">You handed this to {follow.who}</p>}
-      <p className="tcard-title">{card.title}</p>
-      {card.generation > 0 && <p className="hint">Already rewritten {card.generation === 1 ? 'once' : `${card.generation} times`}.</p>}
-      <CardHistory card={card} />
-      {mode === 'idle' && delegated && (
-        <>
-          <div className="row">
-            <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
-            <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
-            <button className="btn" onClick={() => keepAsIs(card.id)}>{isScheduledStep(card) ? 'Add to today' : 'Keep'}</button>
-            {follow.control}
-            <button className="btn" onClick={() => setMode('convert')}>Turn into a new task</button>
-          </div>
-          {follow.form}
-        </>
-      )}
-      {mode === 'idle' && !delegated && (
-        <div className="row">
-          <button className="btn" onClick={() => finish(card.id, 'done')}>Done</button>
-          <button className="btn" onClick={() => finish(card.id, 'dropped')}>Drop</button>
-          <button className="btn" onClick={() => setMode('keep')}>Keep, but smaller</button>
-          {canKeepAsIs(card, Date.now()) && <button className="btn" onClick={() => keepAsIs(card.id)}>{isScheduledStep(card) ? 'Add to today' : 'Keep as is'}</button>}
-          <button className="btn" onClick={() => setMode('handoff')}>Hand it off</button>
-          <button className="btn" onClick={() => setMode('convert')}>Turn into a new task</button>
-        </div>
-      )}
-      {mode === 'keep' && (
-        <div className="tcard-form">
-          <label htmlFor={'sm' + card.id}>What is a smaller version you can finish today?</label>
-          <input id={'sm' + card.id} autoFocus value={smaller} onChange={(e) => setSmaller(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && keep(card.id, smaller)} />
-          <div className="row">
-            <button className="btn primary" disabled={!smaller.trim()} onClick={() => keep(card.id, smaller)}>Keep this version</button>
-            <button className="btn" disabled={busy} onClick={shrink}>{busy ? 'Thinking' : 'Shrink it for me'}</button>
-            <button className="link" onClick={() => setMode('idle')}>Cancel</button>
-          </div>
-          {err && <p className="inline-error">{err}</p>}
-        </div>
-      )}
-      {mode === 'convert' && <ConvertForm card={card} onCancel={() => setMode('idle')} />}
-      {mode === 'handoff' && (
-        <div className="tcard-form">
-          <div className="seg" role="group" aria-label="Hand it to">
-            {TARGETS.filter((t) => t.id !== 'none').map((t) => (
-              <button key={t.id} className={target === t.id ? 'on' : ''} onClick={() => setTarget(t.id as Exclude<Target, 'none'>)}>{t.label}</button>
-            ))}
-          </div>
-          {target === 'person' && <PersonPicker value={personId} onPick={setPersonId} />}
-          <div className="row">
-            <button className="btn primary" disabled={target === 'person' && !personId} onClick={() => handOff(card.id, target, personId)}>Move to today</button>
-            <button className="link" onClick={() => setMode('idle')}>Cancel</button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** A follow up or a "did they respond?" check that has come due: done, follow up again, or turn into a new task. */
-function FollowUpTray({ card }: { card: Card }) {
-  const finish = useApp((s) => s.trayFinish);
-  const [converting, setConverting] = useState(false);
-  const follow = useFollowUp(card);
-  const isCheck = card.kind === 'responseCheck';
-
-  return (
-    <div className="tcard">
-      <p className="tcard-kicker">{isCheck ? `Did ${follow.who} respond?` : `Follow up with ${follow.who} is due`}</p>
-      <p className="tcard-title">{card.note ?? card.title}</p>
-      <CardHistory card={card} />
-      {converting && <ConvertForm card={card} onCancel={() => setConverting(false)} />}
-      {!converting && (
-        <div className="row">
-          <button className="btn" onClick={() => finish(card.id, 'done')}>{isCheck ? 'They responded, done' : 'It came back, done'}</button>
-          {follow.control}
-          <button className="btn" onClick={() => setConverting(true)}>Turn into a new task</button>
-        </div>
-      )}
-      {!converting && follow.form}
-    </div>
-  );
 }

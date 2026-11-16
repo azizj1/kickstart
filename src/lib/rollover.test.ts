@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canKeepAsIs, isScheduledStep, keepAsIs, rollover } from './rollover';
+import { canKeepAsIs, isScheduledStep, keepAsIs, rollover, trayExits } from './rollover';
 import type { Card } from '../types';
 
 const card = (over: Partial<Card>): Card => ({
@@ -241,5 +241,87 @@ describe('a next step saved for a later day', () => {
 
     // then it cannot
     expect(can).toBe(false);
+  });
+});
+
+describe('the ways out of the tray', () => {
+  const HOUR = 3_600_000;
+  const labels = (c: Card, now: number) => trayExits(c, now).map((e) => e.label);
+
+  it('offers his own task written two days ago a smaller rewrite but not keep as is', () => {
+    // given his own task written 48 hours ago
+    const mine = card({ status: 'expiring', createdAt: 0 });
+
+    // when listing its exits
+    const exits = labels(mine, 48 * HOUR);
+
+    // then keep as is is missing
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Hand it off', 'Turn into a new task']);
+  });
+
+  it('offers his own task written last night keep as is too', () => {
+    // given his own task written 10 hours ago
+    const mine = card({ status: 'expiring', createdAt: 0 });
+
+    // when listing its exits
+    const exits = labels(mine, 10 * HOUR);
+
+    // then keep as is sits after the smaller rewrite
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Keep as is', 'Hand it off', 'Turn into a new task']);
+  });
+
+  it('offers a delegated task keep and follow up instead of a rewrite or handoff', () => {
+    // given a task handed to Work AI 48 hours ago
+    const delegated = card({ status: 'expiring', createdAt: 0, target: 'workAi' });
+
+    // when listing its exits
+    const exits = labels(delegated, 48 * HOUR);
+
+    // then it can be kept unchanged and followed up
+    expect(exits).toEqual(['Done', 'Drop', 'Keep', 'Follow up', 'Turn into a new task']);
+  });
+
+  it('offers a woken next step of his own Add to today at any age', () => {
+    // given his own next step that woke into the tray, written 48 hours ago
+    const woken = card({ status: 'expiring', createdAt: 0, wakeDay: '2026-11-14' });
+
+    // when listing its exits
+    const exits = labels(woken, 48 * HOUR);
+
+    // then it can be added to today as is
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Add to today', 'Hand it off', 'Turn into a new task']);
+  });
+
+  it('offers a woken next step handed to a person Add to today and follow up', () => {
+    // given a next step handed to a person that woke into the tray
+    const woken = card({ status: 'expiring', createdAt: 0, wakeDay: '2026-11-14', target: 'person', personId: 'p1' });
+
+    // when listing its exits
+    const exits = labels(woken, 48 * HOUR);
+
+    // then it can be added to today as is or followed up
+    expect(exits).toEqual(['Done', 'Drop', 'Add to today', 'Follow up', 'Turn into a new task']);
+  });
+
+  it('offers a due follow up done, follow up again, or a new task', () => {
+    // given a follow up that came due, written an hour ago
+    const followUp = card({ kind: 'followup', status: 'expiring', createdAt: 0, wakeDay: '2026-11-14', target: 'person' });
+
+    // when listing its exits
+    const exits = labels(followUp, 1 * HOUR);
+
+    // then there is no drop and no keep
+    expect(exits).toEqual(['It came back, done', 'Follow up', 'Turn into a new task']);
+  });
+
+  it('asks whether they responded on a response check', () => {
+    // given a check for a reply that came due
+    const check = card({ kind: 'responseCheck', status: 'expiring', createdAt: 0, wakeDay: '2026-11-14', target: 'person' });
+
+    // when listing its exits
+    const exits = labels(check, 48 * HOUR);
+
+    // then done reads as a reply and following up reads as a nudge
+    expect(exits).toEqual(['They responded, done', 'Nudge again', 'Turn into a new task']);
   });
 });
