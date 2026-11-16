@@ -20,7 +20,7 @@ describe('rollover', () => {
 
   it('moves an unfinished card to the tray on the next open, then archives on the open after', () => {
     let cards = open([card({})], '2026-11-11');
-    expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active' });
+    expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-11' });
     cards = open(cards, '2026-11-11'); // reopening the same day changes nothing
     expect(cards[0].status).toBe('expiring');
     cards = open(cards, '2026-11-12');
@@ -48,7 +48,7 @@ describe('rollover', () => {
     const cards = open([delegated], '2026-11-11');
 
     // then it is in the tray, still handed to Work AI
-    expect(cards[0]).toMatchObject({ status: 'expiring', expiringFrom: 'active', target: 'workAi' });
+    expect(cards[0]).toMatchObject({ status: 'expiring', target: 'workAi' });
   });
 
   it('archives finished cards from earlier boards', () => {
@@ -138,7 +138,7 @@ describe('keepAsIs', () => {
     // given a placed, delegated, once rewritten card that is in the tray 10 hours after it was written
     const inTray = card({
       id: 'c7', title: 'Draft the reorg reply', note: 'for Sam', boardDay: '2026-11-10', createdAt: 1_000,
-      status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active',
+      status: 'expiring', expiringSince: '2026-11-11',
       x: 0.9, y: 0.8, target: 'person', personId: 'p1', how: 'send the outline', confidence: 'high',
       parentId: 'c3', generation: 1,
     });
@@ -149,7 +149,7 @@ describe('keepAsIs', () => {
     // then the same card is active on the 11th with the tray fields cleared and everything else intact
     expect(kept).toEqual({
       id: 'c7', title: 'Draft the reorg reply', note: 'for Sam', kind: 'task', boardDay: '2026-11-11', createdAt: 1_000,
-      status: 'active', expiringSince: undefined, expiringFrom: undefined,
+      status: 'active', expiringSince: undefined,
       x: 0.9, y: 0.8, target: 'person', personId: 'p1', how: 'send the outline', confidence: 'high',
       parentId: 'c3', generation: 1,
     });
@@ -157,7 +157,7 @@ describe('keepAsIs', () => {
 
   it('refuses a tray card written 15 hours ago or more', () => {
     // given a tray card written at time zero
-    const inTray = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active' });
+    const inTray = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11' });
 
     // when keeping it as is exactly 15 hours later
     const kept = keepAsIs(inTray, '2026-11-11', 54_000_000);
@@ -180,7 +180,7 @@ describe('keepAsIs', () => {
   it('a kept card enters the tray again on the next day', () => {
     // given a card kept as is on the 11th
     const kept = keepAsIs(
-      card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11', expiringFrom: 'active' }),
+      card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-11' }),
       '2026-11-11',
       3_600_000,
     );
@@ -189,7 +189,7 @@ describe('keepAsIs', () => {
     const cards = open([kept!], '2026-11-12');
 
     // then it is back in the tray, stamped with the 12th
-    expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-12', expiringFrom: 'active' });
+    expect(cards[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-12' });
   });
 });
 
@@ -204,13 +204,25 @@ describe('a next step saved for a later day', () => {
 
     // then it sleeps through the 13th and is in the tray on the 14th
     expect(on13[0].status).toBe('sleeping');
-    expect(on14[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping' });
+    expect(on14[0]).toMatchObject({ status: 'expiring', expiringSince: '2026-11-14', wakeDay: '2026-11-14' });
     expect(isScheduledStep(on14[0])).toBe(true);
+  });
+
+  it('is told apart from a task left on an earlier board', () => {
+    // given an unfinished task from the 12th's board
+    const left = card({ boardDay: '2026-11-12' });
+
+    // when the app opens on the 13th
+    const [inTray] = open([left], '2026-11-13');
+
+    // then it is in the tray but is not a scheduled step
+    expect(inTray.status).toBe('expiring');
+    expect(isScheduledStep(inTray)).toBe(false);
   });
 
   it('can be kept as is however long ago it was written', () => {
     // given a woken next step written two days before
-    const woken = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping', wakeDay: '2026-11-14' });
+    const woken = card({ createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', wakeDay: '2026-11-14' });
 
     // when keeping it as is 48 hours later
     const kept = keepAsIs(woken, '2026-11-14', 48 * 3_600_000);
@@ -222,7 +234,7 @@ describe('a next step saved for a later day', () => {
 
   it('leaves a woken follow up under the 15 hour rule', () => {
     // given a follow up that woke from sleep, written two days before
-    const followUp = card({ kind: 'followup', createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', expiringFrom: 'sleeping' });
+    const followUp = card({ kind: 'followup', createdAt: 0, status: 'expiring', expiringSince: '2026-11-14', wakeDay: '2026-11-14' });
 
     // when asking whether it can be kept as is 48 hours later
     const can = canKeepAsIs(followUp, 48 * 3_600_000);

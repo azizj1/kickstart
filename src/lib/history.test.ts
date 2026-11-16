@@ -101,7 +101,7 @@ describe('cardHistory', () => {
 
   it('names the person an ancestor was handed to', () => {
     // given a card handed to Sam that came back through the tray
-    const handed = card({ id: 'a', title: 'Fix the flaky deploy', createdAt: 1000, status: 'archived', target: 'person', personId: 'p1', expiringFrom: 'active' });
+    const handed = card({ id: 'a', title: 'Fix the flaky deploy', createdAt: 1000, status: 'archived', target: 'person', personId: 'p1' });
     const next = card({ id: 'b', title: 'Pair with Sam on the deploy', createdAt: 9000, parentId: 'a' });
 
     // when asking for the history with the roster

@@ -20,7 +20,7 @@ const memoryBackend = (cards: Card[], day: DayDoc) => {
 
 const trayCard = (over: Partial<Card>): Card => ({
   id: 'old', title: 't', kind: 'task', status: 'expiring', boardDay: '2026-11-11', createdAt: 0,
-  x: 0.5, y: 0.5, target: 'workAi', generation: 0, expiringSince: '2026-11-12', expiringFrom: 'active', ...over,
+  x: 0.5, y: 0.5, target: 'workAi', generation: 0, expiringSince: '2026-11-12', ...over,
 });
 
 describe('turning a tray card into a new task', () => {
@@ -91,7 +91,7 @@ describe('turning a tray card into a new task', () => {
 
   it('converts a due "did they respond?" card the same way', async () => {
     // given a response check that woke from sleep into the tray
-    const old = trayCard({ kind: 'responseCheck', note: 'Ask Priya for the Q4 numbers', expiringFrom: 'sleeping', wakeDay: '2026-11-12' });
+    const old = trayCard({ kind: 'responseCheck', note: 'Ask Priya for the Q4 numbers', wakeDay: '2026-11-12' });
     const { backend, saved } = memoryBackend([old], { ...emptyDay('2026-11-12'), ritualStep: 'tray' });
     await useApp.getState().init(backend, null);
 

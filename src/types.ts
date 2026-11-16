@@ -37,8 +37,7 @@ export interface Card {
   context?: string; // background for Claude, kept out of the title
   confidence?: Confidence;
   expiringSince?: Day;
-  expiringFrom?: CardStatus; // what it was before it entered the tray
-  wakeDay?: Day;
+  wakeDay?: Day; // the day a sleeping card wakes into the tray; kept while it sits there
   parentId?: string;
   moves?: number; // how many times he moved this to a later day
   generation: number; // how many times this task has been rewritten to keep it

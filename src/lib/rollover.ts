@@ -1,4 +1,5 @@
 import type { Card, Day } from '../types';
+import { toBoard } from './cards';
 
 /**
  * The Expiring tray rules (plan.md section 4). Runs every time the app opens on local day D.
@@ -26,14 +27,14 @@ export function rollover(cards: Card[], d: Day): Card[] {
     }
     if (c.status === 'sleeping') {
       if (c.wakeDay !== undefined && c.wakeDay <= d) {
-        changed.push({ ...c, status: 'expiring', expiringSince: d, expiringFrom: 'sleeping' });
+        changed.push({ ...c, status: 'expiring', expiringSince: d });
       }
       continue;
     }
     if (c.boardDay >= d) continue;
 
     if (c.status === 'active') {
-      changed.push({ ...c, status: 'expiring', expiringSince: d, expiringFrom: c.status });
+      changed.push({ ...c, status: 'expiring', expiringSince: d });
     } else if (c.status === 'done' || c.status === 'dropped') {
       changed.push({ ...c, status: 'archived', endedAs: c.endedAs ?? (c.status === 'done' ? 'Done' : 'Dropped') });
     }
@@ -62,12 +63,12 @@ export function isDelegated(card: Card): boolean {
 }
 
 /**
- * A next step he saved for a later day ("Done, next step" with a date), now woken into the tray.
- * It is the one task that sleeps: a sleeping follow up has kind `followup` or `responseCheck`.
+ * A task he saved for a later day ("Done, next step" with a date, or Do different day), now woken
+ * into the tray. It still carries its `wakeDay`; a task left on an earlier board never has one.
  * It was written for the day it wakes, so it can be kept as is at any age.
  */
 export function isScheduledStep(card: Card): boolean {
-  return card.kind === 'task' && card.expiringFrom === 'sleeping';
+  return card.kind === 'task' && card.wakeDay !== undefined;
 }
 
 /**
@@ -77,5 +78,5 @@ export function isScheduledStep(card: Card): boolean {
  */
 export function keepAsIs(card: Card, today: Day, now: number): Card | null {
   if (card.status !== 'expiring' || !canKeepAsIs(card, now)) return null;
-  return { ...card, status: 'active', boardDay: today, expiringSince: undefined, expiringFrom: undefined, wakeDay: undefined };
+  return toBoard(card, today);
 }
