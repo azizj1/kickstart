@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, buildCtx, currentStep, stepOpen, timerRunning, useApp, type HandOff, type When } from '../store/app';
+import { boardCards, buildCtx, currentStep, isDay, stepOpen, timerRunning, useApp, type HandOff, type When } from '../store/app';
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
@@ -122,7 +122,7 @@ function ContinueForm({ card }: { card: Card }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const tomorrow = addDays(today, 1);
-  const picked = when !== 'now' && when !== 'later' && when !== tomorrow;
+  const picked = isDay(when) && when !== tomorrow;
 
   const handOff: HandOff | undefined =
     to === 'mine' ? undefined
@@ -184,7 +184,7 @@ function ContinueForm({ card }: { card: Card }) {
           </select>
         </label>
       </div>
-      {when !== 'now' && when !== 'later' && (
+      {isDay(when) && (
         <p className="stage-why">It leaves today's plan and comes back in the tray that morning, ready to add.</p>
       )}
       <div className="stage-foot">
@@ -194,66 +194,59 @@ function ContinueForm({ card }: { card: Card }) {
   );
 }
 
-/** The 5 minute clock, available on every step. Shows the ready count (click to hold off), the start button, or the running clock with its choices. */
-function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boolean }) {
+/** Starts the 5 minutes, or shows the 10 second ready count (click to hold off). */
+function StartTimer({ card, hot }: { card: Card; hot: boolean }) {
   const timer = useApp((s) => s.timer);
   const start = useApp((s) => s.startTimer);
+  const stop = useApp((s) => s.timerStop);
+  const ready = timer?.cardId === card.id && timer.mode === 'ready' ? timer : null;
+  const now = useNow(!!ready);
+  const className = hot ? 'btn hot big' : 'btn onink big';
+  return ready
+    ? <button className={className} onClick={stop} title="Click to hold off">5 minutes start in {Math.ceil(timerValue(ready, now))}</button>
+    : <button className={className} onClick={() => start(card.id)}>Start 5 minutes</button>;
+}
+
+/**
+ * The running 5 minutes and its choices. `solo` is the full clock on a step he does himself;
+ * otherwise it is the compact strip above a handoff draft.
+ */
+function RunningClock({ step, card, solo }: { step: PlanStep; card: Card; solo: boolean }) {
+  const timer = useApp((s) => s.timer)!;
   const keepGoing = useApp((s) => s.timerKeepGoing);
   const stop = useApp((s) => s.timerStop);
   const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);
   const sendChat = useApp((s) => s.sendChat);
-  const mine = timer?.cardId === card.id ? timer : null;
-  const now = useNow(!!mine);
+  const now = useNow(true);
+  const rang = timer.mode === 'rang';
 
-  if (!mine) {
-    return (
-      <button className={solo ? 'btn hot big' : 'btn onink big'} onClick={() => start(card.id)}>
-        Start 5 minutes
-      </button>
+  const note =
+    rang ? 'Five minutes in. You started, which was the hard part.'
+    : timer.mode === 'up' ? 'Past five minutes. No clock to beat now.'
+    : !solo ? 'Five minutes to get this one out the door.'
+    : step.actionText !== card.title ? step.actionText
+    : 'Five minutes on this one.';
+
+  const stopHere = () => {
+    stop();
+    void sendChat(
+      `I worked on "${card.title}" (id ${card.id}) for 5 minutes and stopped. Shrink what remains: retitle the card to the next small piece and rewrite its first step. Ask me one short question first if you need to know how far I got.`,
+      `Stopped "${card.title}" after 5 minutes. Shrink what remains.`,
     );
-  }
+  };
 
-  if (mine.mode === 'ready') {
-    return (
-      <button className={solo ? 'btn hot big' : 'btn onink big'} onClick={stop} title="Click to hold off">
-        5 minutes start in {Math.ceil(timerValue(mine, now))}
-      </button>
-    );
-  }
-
-  const rang = mine.mode === 'rang';
-  const v = timerValue(mine, now);
   return (
     <div className={'timer' + (rang ? ' rang' : '') + (solo ? '' : ' compact')}>
-      <p className="clock">{rang ? '0:00' : (mine.mode === 'up' ? '+' : '') + fmt(v)}</p>
-      <p className="timer-note">
-        {rang
-          ? 'Five minutes in. You started, which was the hard part.'
-          : mine.mode === 'up'
-            ? 'Past five minutes. No clock to beat now.'
-            : solo
-              ? (step.actionText !== card.title ? step.actionText : 'Five minutes on this one.')
-              : 'Five minutes to get this one out the door.'}
-      </p>
+      <p className="clock">{rang ? '0:00' : (timer.mode === 'up' ? '+' : '') + fmt(timerValue(timer, now))}</p>
+      <p className="timer-note">{note}</p>
       <div className="row">
         {rang && <button className="btn hot big" onClick={keepGoing}>Keep going</button>}
         {solo && !rang && <button className="btn hot big" onClick={() => finish(card.id, 'done')}>Done</button>}
         {solo && !rang && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
         {solo && rang ? (
           <>
-            <button
-              className="btn onink big"
-              onClick={() => {
-                stop();
-                void sendChat(
-                  `I worked on "${card.title}" (id ${card.id}) for 5 minutes and stopped. Shrink what remains: retitle the card to the next small piece and rewrite its first step. Ask me one short question first if you need to know how far I got.`,
-                  `Stopped "${card.title}" after 5 minutes. Shrink what remains.`,
-                );
-              }}
-            >
-              Stop here
-            </button>
+            <button className="btn onink big" onClick={stopHere}>Stop here</button>
             <button className="btn onink big" onClick={() => finish(card.id, 'done')}>It's done</button>
             <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>
           </>
@@ -265,87 +258,97 @@ function StepTimer({ step, card, solo }: { step: PlanStep; card: Card; solo: boo
   );
 }
 
+/**
+ * The action for an open step, by kind:
+ *
+ *   handoff   draft box; Copy, Done, Done next step, Start 5 minutes (the clock runs as a strip above)
+ *   timer     first step text; Start 5 minutes, Already done, Done next step
+ *   verdict   Claude's call; Drop it or Let it wait, Start 5 minutes
+ *
+ * While the 5 minutes run on a timer or verdict step, the clock replaces all of it.
+ */
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
   const next = useApp((s) => s.startContinue);
   const moveToDay = useApp((s) => s.moveToDay);
   const today = useApp((s) => s.today);
   const editText = useApp((s) => s.editStepText);
+  const copied = useApp((s) => s.copiedStep);
   const running = useApp((s) => timerRunning(s, card.id));
   const draftRef = useRef<HTMLTextAreaElement>(null);
-  const copied = useApp((s) => s.copiedStep);
   const [copiedOnce, setCopiedOnce] = useState(false);
 
-  const isHandoff = step.actionType === 'message' || step.actionType === 'prompt';
-  const verdictOnly = step.actionType === 'none';
+  const kind = step.actionType === 'message' || step.actionType === 'prompt' ? 'handoff' : step.actionType === 'none' ? 'verdict' : 'timer';
   const tomorrow = addDays(today, 1);
   const otherDay = (label: string, className: string) => (
     <DatePicker value="" min={tomorrow} today={today} onChange={(d) => moveToDay(card.id, d)} label={label} ariaLabel="Pick the day to do this" className={className} icon={false} />
   );
+  const doneNext = <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>;
+
+  if (running && kind !== 'handoff') {
+    return <div className="action"><div className="row"><RunningClock step={step} card={card} solo /></div></div>;
+  }
+
+  const copy = async () => {
+    if (await copyText(draftRef.current?.value ?? step.actionText)) {
+      setCopiedOnce(true);
+      copied(card.id);
+    }
+  };
 
   return (
     <>
-      {isHandoff && (
-        <div className="action">
-          {running && <StepTimer step={step} card={card} solo={false} />}
-          <label htmlFor="draft">
-            {step.actionType === 'message' ? `Message for ${step.recipient || 'them'}` : `Prompt for ${step.recipient || 'your AI'}`}
-          </label>
-          <textarea ref={draftRef} id="draft" data-card-field="action" key={step.actionText} defaultValue={step.actionText} rows={draftRows(step.actionText)}
-            onBlur={(e) => e.target.value !== step.actionText && editText(card.id, e.target.value)} />
-          <div className="row">
-            <button
-              className="btn hot big"
-              onClick={async () => {
-                if (await copyText(draftRef.current?.value ?? step.actionText)) {
-                  setCopiedOnce(true);
-                  copied(card.id);
-                }
-              }}
-            >
-              {copiedOnce ? 'Copy again' : step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
-            </button>
-            <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Done</button>
-            <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>
-            {!running && <StepTimer step={step} card={card} solo={false} />}
-          </div>
-        </div>
-      )}
+      <div className="action">
+        {kind === 'handoff' && (
+          <>
+            {running && <RunningClock step={step} card={card} solo={false} />}
+            <label htmlFor="draft">
+              {step.actionType === 'message' ? `Message for ${step.recipient || 'them'}` : `Prompt for ${step.recipient || 'your AI'}`}
+            </label>
+            <textarea ref={draftRef} id="draft" data-card-field="action" key={step.actionText} defaultValue={step.actionText} rows={draftRows(step.actionText)}
+              onBlur={(e) => e.target.value !== step.actionText && editText(card.id, e.target.value)} />
+            <div className="row">
+              <button className="btn hot big" onClick={copy}>
+                {copiedOnce ? 'Copy again' : step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
+              </button>
+              <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Done</button>
+              {doneNext}
+              {!running && <StartTimer card={card} hot={false} />}
+            </div>
+          </>
+        )}
 
-      {step.actionType === 'timer' && (
-        <div className="action">
-          {!running && step.actionText !== card.title && <p className="first-step" data-card-field="action"><span>First 5 minutes</span>{step.actionText}</p>}
-          <div className="row">
-            <StepTimer step={step} card={card} solo />
-            {!running && <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>}
-            {!running && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
-          </div>
-        </div>
-      )}
+        {kind === 'timer' && (
+          <>
+            {step.actionText !== card.title && <p className="first-step" data-card-field="action"><span>First 5 minutes</span>{step.actionText}</p>}
+            <div className="row">
+              <StartTimer card={card} hot />
+              <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>
+              {doneNext}
+            </div>
+          </>
+        )}
 
-      {verdictOnly && (
-        <div className="action">
-          {!running && (
+        {kind === 'verdict' && (
+          <>
             <p className="first-step">
               <span>Claude's call</span>
               {step.verdict === 'drop' ? 'Drop it.' : step.verdict === 'delegate' ? 'Hand it to someone.' : 'Let it wait.'}
             </p>
-          )}
-          <div className="row">
-            {!running && (step.verdict === 'drop'
-              ? <button className="btn hot big" onClick={() => finish(card.id, 'dropped')}>Drop it</button>
-              : otherDay('Let it wait', 'btn hot big'))}
-            <StepTimer step={step} card={card} solo={running} />
-          </div>
-        </div>
-      )}
+            <div className="row">
+              {step.verdict === 'drop'
+                ? <button className="btn hot big" onClick={() => finish(card.id, 'dropped')}>Drop it</button>
+                : otherDay('Let it wait', 'btn hot big')}
+              <StartTimer card={card} hot={false} />
+            </div>
+          </>
+        )}
+      </div>
 
-      {!(running && !isHandoff) && (
-        <div className="stage-foot">
-          {!verdictOnly && otherDay('Do different day', 'link onink')}
-          {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
-        </div>
-      )}
+      <div className="stage-foot">
+        {kind !== 'verdict' && otherDay('Do different day', 'link onink')}
+        {step.verdict !== 'drop' && <button className="link onink" onClick={() => finish(card.id, 'dropped')}>Drop it</button>}
+      </div>
     </>
   );
 }

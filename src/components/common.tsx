@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../store/app';
-import type { Person, Target } from '../types';
+import type { Target } from '../types';
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -46,19 +46,12 @@ export const TARGETS: { id: Target; label: string }[] = [
 /** Pick a person from the roster, or type a new name to add them. */
 export function PersonPicker({ value, onPick }: { value?: string; onPick: (personId: string) => void }) {
   const roster = useApp((s) => s.settings.roster);
-  const saveSettings = useApp((s) => s.saveSettings);
+  const addPerson = useApp((s) => s.addPerson);
   const [name, setName] = useState('');
 
   const add = () => {
-    const n = name.trim();
-    if (!n) return;
-    const hit = roster.find((p) => p.name.toLowerCase() === n.toLowerCase());
-    if (hit) onPick(hit.id);
-    else {
-      const p: Person = { id: Math.random().toString(36).slice(2, 10), name: n, role: '', channel: 'chat' };
-      saveSettings({ roster: [...roster, p] });
-      onPick(p.id);
-    }
+    const id = addPerson(name);
+    if (id) onPick(id);
     setName('');
   };
 
