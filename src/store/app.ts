@@ -6,12 +6,12 @@ import { aiName, archive, finish, followUpSubject, handoffAction, makeCard, move
 import { fallbackStep, insertAt, syncSteps, toEnd } from '../lib/planSteps';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
-import { keepRevision } from '../lib/history';
+import { cardHistory, keepRevision } from '../lib/history';
 import { explain } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
-import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
+import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard, type Rewrites } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -360,15 +360,16 @@ export const useApp = create<State>((set, get) => {
   };
 
   /**
-   * A long line gets a short title and its background moved to the context. A plan step that still
+   * A long line gets a short title and its background moved to the context. A smaller rewrite
+   * (`rewrites` given) is always tidied, so its title reads on its own. A plan step that still
    * reads as the old title takes the new one. Without a key, or when the call fails or times out,
    * the card keeps its text as typed. Resolves once the card is settled either way.
    */
-  const tidy = async (c: Card): Promise<void> => {
-    if (!needsTidy(c.title) || !get().settings.apiKey.trim()) return;
+  const tidy = async (c: Card, rewrites?: Rewrites): Promise<void> => {
+    if ((!rewrites && !needsTidy(c.title)) || !get().settings.apiKey.trim()) return;
     set({ tidying: [...get().tidying, c.id] });
     try {
-      const { title, context } = await tidyCard(get().settings, c.title);
+      const { title, context } = await tidyCard(get().settings, c.title, rewrites);
       const now = card(c.id);
       if (!now || now.title !== c.title || !title) return;
       const merged = [now.context, context].filter(Boolean).join('\n');
@@ -601,7 +602,11 @@ export const useApp = create<State>((set, get) => {
       const c = card(id);
       if (!c || !smallerTitle.trim()) return;
       // The old card is archived; the smaller rewrite starts fresh on today's board but remembers its lineage.
-      putCards([archive(c, 'Rewritten smaller'), successor(c, get().today, smallerTitle, { generation: c.generation + 1 })]);
+      const next = successor(c, get().today, smallerTitle, { generation: c.generation + 1 });
+      const earlier = cardHistory(c, lineageCards(get()), get().settings.roster).slice(0, 4).map((v) => v.title);
+      putCards([archive(c, 'Rewritten smaller'), next]);
+      // His line leans on the old title, so Claude writes a title that reads on its own.
+      void tidy(next, { titles: [c.title, ...earlier], context: c.context });
     },
 
     trayKeepAsIs(id) {

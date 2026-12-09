@@ -47,4 +47,20 @@ describe('Matrix layout with a long card title', () => {
     expect(box(chip).right).toBeLessThanOrEqual(box(field).right + 0.5);
     expect(box(chip).left).toBeGreaterThanOrEqual(box(field).left - 0.5);
   });
+
+  for (const [label, x, view] of [['left', 0.2, 0.16], ['right', 0.8, 0.76]] as const) {
+    it(`centers a placed card on its point on the ${label} side`, async () => {
+      // given a desktop viewport and a short card placed on the ${label} side of the field
+      await page.viewport(1280, 900);
+      const { container } = await render(<Matrix cards={[card({ title: 'Call the bank', x, y: 0.5 })]} onPlace={() => {}} showDock />);
+
+      // when the field lays out the card
+      const field = box(container.querySelector('.matrix')!);
+      const chip = box(container.querySelector('.matrix .chip')!);
+
+      // then the middle of the card sits on the point it was dropped on
+      expect(Math.abs(chip.left + chip.width / 2 - (field.left + field.width * view))).toBeLessThan(2);
+      expect(Math.abs(chip.top + chip.height / 2 - (field.top + field.height * 0.6))).toBeLessThan(2);
+    });
+  }
 });

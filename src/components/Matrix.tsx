@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import type { Card } from '../types';
 
 interface Props {
@@ -54,6 +54,27 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock, busyIds }
     };
   }, [drag?.id, onPlace]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A placed chip is centered on its point, the spot it was dropped on. A chip that would spill past
+  // the field's edge is nudged inside by just that much.
+  const fit = () => {
+    const f = field.current;
+    if (!f) return;
+    const fr = f.getBoundingClientRect();
+    for (const el of f.querySelectorAll<HTMLElement>('.chip')) {
+      el.style.translate = '';
+      const r = el.getBoundingClientRect();
+      const dx = r.left < fr.left ? fr.left - r.left : r.right > fr.right ? fr.right - r.right : 0;
+      const dy = r.top < fr.top ? fr.top - r.top : r.bottom > fr.bottom ? fr.bottom - r.bottom : 0;
+      if (dx || dy) el.style.translate = `${dx}px ${dy}px`;
+    }
+  };
+  useLayoutEffect(fit);
+  useEffect(() => {
+    const ro = new ResizeObserver(fit);
+    if (field.current) ro.observe(field.current);
+    return () => ro.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const start = (e: RPointerEvent, id: string) => {
     if (!onPlace) return;
     e.preventDefault();
@@ -77,14 +98,13 @@ export function Matrix({ cards, onPlace, highlightId, flash, showDock, busyIds }
   const chip = (c: Card, placed: boolean) => {
     const cls = ['chip', placed ? region(c) : '', c.status !== 'active' ? 'settled' : '', highlightId === c.id ? 'lit' : '', drag?.id === c.id ? 'lifting' : '', busyIds?.includes(c.id) ? 'tidying' : '']
       .filter(Boolean).join(' ');
-    // The anchor slides across the chip with its position, so a chip near an edge stays inside the field.
     const vx = placed ? toView(c.x!) : 0;
     const vy = placed ? 1 - toView(c.y!) : 0;
     return (
       <div
         key={c.id + (flash?.[c.id] ?? '')}
         className={cls + (flash?.[c.id] ? ' flash' : '')}
-        style={placed ? { left: `${vx * 100}%`, top: `${vy * 100}%`, transform: `translate(${-vx * 100}%, ${-vy * 100}%)` } : undefined}
+        style={placed ? { left: `${vx * 100}%`, top: `${vy * 100}%`, transform: 'translate(-50%, -50%)' } : undefined}
         onPointerDown={(e) => start(e, c.id)}
         onKeyDown={(e) => nudge(e, c)}
         tabIndex={onPlace ? 0 : -1}

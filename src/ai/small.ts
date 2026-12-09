@@ -75,12 +75,29 @@ export function needsTidy(line: string): boolean {
   return /[([]/.test(line) || line.trim().split(/\s+/).length >= TIDY_MIN_WORDS;
 }
 
+/** The card a line rewrites: its earlier titles, newest first, and the context it already carries. */
+export interface Rewrites {
+  titles: string[];
+  context?: string;
+}
+
+const REWRITE_RULES = `
+The line is a smaller rewrite of an earlier task, typed with the earlier task in mind, so on its own it can lean on words that are not in it ("just the intro", "call them first"). The earlier versions and the context the card already carries are given below. Split it into:
+- title: the smaller step as one short line, at most 12 words, starting with a verb, that makes sense to someone who never saw the earlier versions. Name what it is about from the earlier versions. Keep the smaller scope of the line, never the size of the earlier task. Keep the user's own words where they fit. No parentheses.
+- context: every fact from the line that the title leaves out, written as plain sentences that make sense on their own. Leave out what the card's context already says. Keep every number, name, date, and quote. Add nothing that is not in the line or the earlier versions. Empty when the title already says everything.`;
+
+const DUMP_RULES = `
+The user typed one task line in a hurry, often with background crammed into parentheses or brackets. Split it into:
+- title: the task itself as one short line, at most 12 words, starting with a verb. Keep the user's own words where they fit. No parentheses.
+- context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.`;
+
 /**
- * Splits a long dump line into a short title and self contained context for Claude.
+ * Splits a line into a short title and self contained context for Claude. With `rewrites`, the
+ * line is a smaller rewrite of that card, and the title names its subject from the earlier versions.
  * Only what helps with names and terms is sent: about me, the roster, and learnings.
  * Rejects after TIDY_TIMEOUT_MS.
  */
-export async function tidyCard(settings: Settings, line: string): Promise<{ title: string; context: string }> {
+export async function tidyCard(settings: Settings, line: string, rewrites?: Rewrites): Promise<{ title: string; context: string }> {
   const about = [
     '## About the user', settings.aboutMe.trim() || '(nothing written)',
     '', '## People they work with', settings.roster.map((p) => `- ${p.name}: ${p.role || 'role unknown'}`).join('\n') || '(none)',
@@ -92,12 +109,13 @@ export async function tidyCard(settings: Settings, line: string): Promise<{ titl
     signal: abort.signal,
     model: TIDY_MODEL,
     effort: 'low',
-    system: `${PRODUCT}
-
-The user typed one task line in a hurry, often with background crammed into parentheses or brackets. Split it into:
-- title: the task itself as one short line, at most 12 words, starting with a verb. Keep the user's own words where they fit. No parentheses.
-- context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.`,
-    user: `${about}\n\nThe line:\n${line}`,
+    system: `${PRODUCT}\n${rewrites ? REWRITE_RULES : DUMP_RULES}`,
+    user: rewrites
+      ? [
+        about, '', '## Earlier versions, newest first', ...rewrites.titles.map((t) => `- ${t}`),
+        '', "## The card's context", rewrites.context?.trim() || '(none)', '', '## The smaller rewrite', line,
+      ].join('\n')
+      : `${about}\n\nThe line:\n${line}`,
     tool: {
       name: 'tidy_card',
       description: 'The short title and the context for Claude.',

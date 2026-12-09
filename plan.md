@@ -28,6 +28,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
    * X axis: aversion, how much he does not want to do it (left is low, right is high).
    * Y axis: importance (bottom is low, top is high).
    * Positions are continuous (stored as 0 to 1 on each axis), not just a quadrant.
+   * A dropped card lands centered on the point where he let go. A card that would spill past the field's edge is nudged just inside. A drop outside the field leaves the card where it was.
    * Labels read straight across, never rotated: "Important" and "Less important" up the side, "Don't mind doing it" and "Hate doing it" along the bottom. Each corner joins the two, for example "Important, and I hate doing it". The corners describe, they do not prescribe: no "Start here" or "Hand off or drop", so the label never nudges where a card goes.
    * The important, hated corner is drawn larger (60% of the width and height) because most cards land there. Only the drawing stretches: 0.5 is still the middle of each axis in the stored data, so the plan prompt's "bottom half of importance" still matches what he sees.
    * Corner colors: tomato for important and hated, moss for important and fine, and muted versions of each in the bottom row. Each chip carries a dot in its corner's color and wraps to two lines instead of cutting the title off.
@@ -134,7 +135,7 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 
 A card left in the tray archives on the next open. The table lives in `trayExits` in `src/lib/rollover.ts`.
 
-* **Keep, but smaller.** He rewrites the task smaller, sized to finish by end of day, then places it fresh on the matrix. The old text is shown above an EMPTY field (not prefilled, or he would just press enter). "Shrink it for me" asks Claude for a smaller version he can accept or edit. The rewrite count goes up by one.
+* **Keep, but smaller.** He rewrites the task smaller, sized to finish by end of day, then places it fresh on the matrix. The old text is shown above an EMPTY field (not prefilled, or he would just press enter). "Shrink it for me" asks Claude for a smaller version he can accept or edit. The rewrite count goes up by one. His line is often written against the old title ("just the intro"), so Claude Haiku 5.5 (`tidyCard` with the earlier titles and the card's context) rewrites it as a title that reads on its own while keeping the smaller scope, and moves leftover facts to the context. His typed line stays in the card history. While Claude works the card shows as busy; on failure or after 12 seconds the line stays as typed.
 * **Keep as is** (or Keep, or Add to today). The same card goes back on today's board with its text, matrix position, delegation answers, lineage, and rewrite count unchanged. A delegated task skips the smaller rewrite because its size is not what held it up. A task saved for a later day was written for the day it wakes.
 * **Hand it off.** He picks a delegation target; no rewrite needed. A copy goes on today's board as a handoff.
 * **Follow up [today].** The word "today" is clickable and opens a date picker.
