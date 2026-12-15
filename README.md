@@ -2,6 +2,8 @@
 
 A daily activation tool. Each morning: write down what you are avoiding, place each task on one matrix (how much you dread it by how much it matters), say who could do it, and get a plan where every task ends in a ready first action: a drafted message, a prompt to paste into an AI, or a 5 minute timer.
 
+**Live at [azizj1.github.io/kickstart](https://azizj1.github.io/kickstart/).**
+
 The full design and the reasons behind it are in [plan.md](plan.md). Read that before changing anything.
 
 ## Try it right now (no setup)
