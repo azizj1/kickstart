@@ -118,9 +118,10 @@ describe('dumping tasks', () => {
     app().addCards([LONG]);
     await settled();
 
-    // then the card holds the full line and no context
+    // then the card holds the full line and no context, and the reason is there to show
     expect(onlyCard().title).toBe(LONG);
     expect(onlyCard().context).toBeUndefined();
+    expect(app().tidyErrors).toEqual({ [onlyCard().id]: 'network down' });
   });
 
   it('keeps the text as typed when there is no API key', async () => {

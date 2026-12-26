@@ -241,6 +241,17 @@ describe('done, next step', () => {
       expect(app().tidying).toEqual([]);
     });
 
+    it('shows Claude the finished step, so words like "it" can be named', async () => {
+      // given Claude answers
+      const create = vi.spyOn(Anthropic.Messages.prototype, 'create').mockResolvedValue(tidied);
+
+      // when he types a long next step
+      await app().continueCard('a', LONG);
+
+      // then the request carries the title of the step before it
+      expect(JSON.stringify(create.mock.calls[0][0])).toContain('Outline the Q4 review');
+    });
+
     it('keeps the line as typed when Claude fails', async () => {
       // given Claude cannot be reached
       vi.spyOn(Anthropic.Messages.prototype, 'create').mockRejectedValue(new Error('Network down'));

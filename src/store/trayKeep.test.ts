@@ -37,7 +37,7 @@ describe('turning a tray card into a long new task', () => {
   it('shortens the new task and adds its background to the context it inherits', async () => {
     // given a card in the tray and Claude ready to summarize
     await app().init(memoryBackend([trayCard({ title: 'Write the Q4 review', context: 'Dana presents it Thursday.', status: 'expiring', expiringSince: new Date().toLocaleDateString('en-CA') })]), null);
-    vi.spyOn(Anthropic.Messages.prototype, 'create').mockResolvedValue(answer('Send Dana the slides', 'She wants them as a PDF.'));
+    const create = vi.spyOn(Anthropic.Messages.prototype, 'create').mockResolvedValue(answer('Send Dana the slides', 'She wants them as a PDF.'));
 
     // when he turns it into a long new task
     app().trayConvert('old', 'Send Dana the slides for the review as a PDF today');
@@ -45,6 +45,11 @@ describe('turning a tray card into a long new task', () => {
 
     // then today's card reads the short title
     expect(boardCards(app())[0]).toMatchObject({ title: 'Send Dana the slides', context: 'Dana presents it Thursday.\nShe wants them as a PDF.' });
+
+    // then Claude was shown the old title, as history and not as a task to shrink
+    const sent = JSON.stringify(create.mock.calls[0][0]);
+    expect(sent).toContain('Write the Q4 review');
+    expect(sent).not.toContain('smaller rewrite');
   });
 });
 

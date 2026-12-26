@@ -75,29 +75,56 @@ export function needsTidy(line: string): boolean {
   return /[([]/.test(line) || line.trim().split(/\s+/).length >= TIDY_MIN_WORDS;
 }
 
-/** The card a line rewrites: its earlier titles, newest first, and the context it already carries. */
-export interface Rewrites {
-  titles: string[];
-  context?: string;
+/** The stage and the dump list offer "Shorten title" on a long title he wrote. One Claude already wrote is left alone. */
+export function canShorten(card: Card): boolean {
+  return card.status === 'active' && needsTidy(card.title) && card.revisions?.at(-1)?.reason !== 'tidy';
 }
 
-const REWRITE_RULES = `
-The line is a smaller rewrite of an earlier task, typed with the earlier task in mind, so on its own it can lean on words that are not in it ("just the intro", "call them first"). The earlier versions and the context the card already carries are given below. Split it into:
-- title: the smaller step as one clear line, starting with a verb, that makes sense to someone who never saw the earlier versions. There is no word limit: cut filler, but keep every word the reader needs to understand the task. Name what it is about from the earlier versions. Keep the smaller scope of the line, never the size of the earlier task. Keep the user's own words where they fit. No parentheses.
-- context: every fact from the line that the title leaves out, written as plain sentences that make sense on their own. Leave out what the card's context already says. Keep every number, name, date, and quote. Add nothing that is not in the line or the earlier versions. Empty when the title already says everything.`;
+/** Where a typed line comes from: the card's earlier titles, newest first, and the context it already carries. */
+export interface Lineage {
+  titles: string[];
+  context?: string;
+  /** The line is a smaller rewrite of the newest earlier title ("Keep, but smaller"). */
+  smaller?: boolean;
+}
 
-const DUMP_RULES = `
+/** One line on the product. The full description talks about drafting messages, which this job must not do. */
+const TIDY_INTRO = 'Kickstart is a daily tool for starting tasks the user has been avoiding.';
+
+/** No word limit on purpose: a number becomes the length to aim for. The examples vary in length instead. */
+const TITLE_RULES = `Leave out reasons, feelings, the day's schedule, and background; they go in the context. Keep a detail that changes what to do. When the line lists several steps of one task, cover them all or name what they add up to. When it wanders, name what the user set out to do. A line that opens with a task is about that task, even if it drifts to another one; a line that opens with news or progress is about the step that follows. Keep the user's own words where they fit. No parentheses.`;
+
+const TIDY_EXAMPLES = `
+Examples of line and title:
+- "Call Sam (plumber)" becomes "Call Sam"
+- "ugh the dentist keeps calling, i should just book the cleaning already" becomes "Book the dentist cleaning"
+- "figure out if we should fly or drive to chicago for the wedding since flights went up and the baby hates the car" becomes "Decide whether to fly or drive to Chicago for the wedding"
+
+Only split the line. Never write a draft, a message, or advice.`;
+
+const NEW_LINE_RULES = `
 The user typed one task line in a hurry, often with background crammed into parentheses or brackets. Split it into:
-- title: the task itself as one clear line, starting with a verb. There is no word limit: cut filler, but keep every word the reader needs to understand the task. Keep the user's own words where they fit. No parentheses.
-- context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.`;
+- title: what to do and to what, starting with a verb, so it makes sense at a glance to someone who has not read the line. ${TITLE_RULES}
+- context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.
+${TIDY_EXAMPLES}`;
+
+const lineageRules = (smaller: boolean) => `
+${smaller
+    ? 'The line is a smaller rewrite of an earlier task, typed with the earlier task in mind, so on its own it can lean on words that are not in it ("just the intro", "call them first").'
+    : 'The line is what the user wants to do now. It grew out of the earlier titles below and was typed with them in mind, so on its own it can lean on words that are not in it ("put it up", "call them first").'} The earlier titles and the context the card already carries are given below. Split the line into:
+- title: ${smaller ? 'the smaller step' : 'what to do now and to what'}, starting with a verb, so it makes sense at a glance to someone who never saw the earlier titles. Use the earlier titles only to name what the line is about. ${smaller
+    ? 'Keep the smaller scope of the line, never the size of the earlier task.'
+    : 'Never bring back an earlier task, or a step the line does not mention.'} ${TITLE_RULES}
+- context: every fact from the line that the title leaves out, written as plain sentences that make sense on their own. Leave out what the card's context already says. Keep every number, name, date, and quote. Add nothing that is not in the line or the earlier titles. Empty when the title already says everything.
+${TIDY_EXAMPLES}`;
 
 /**
- * Splits a line into a short title and self contained context for Claude. With `rewrites`, the
- * line is a smaller rewrite of that card, and the title names its subject from the earlier versions.
+ * Splits a line into a title that is easy to understand and self contained context for Claude.
+ * With `lineage`, the title names its subject from the card's earlier titles.
  * Only what helps with names and terms is sent: about me, the roster, and learnings.
- * Rejects after TIDY_TIMEOUT_MS.
+ * Rejects when the call fails or runs past TIDY_TIMEOUT_MS.
  */
-export async function tidyCard(settings: Settings, line: string, rewrites?: Rewrites): Promise<{ title: string; context: string }> {
+export async function tidyCard(settings: Settings, line: string, lineage?: Lineage): Promise<{ title: string; context: string }> {
   const about = [
     '## About the user', settings.aboutMe.trim() || '(nothing written)',
     '', '## People they work with', settings.roster.map((p) => `- ${p.name}: ${p.role || 'role unknown'}`).join('\n') || '(none)',
@@ -109,16 +136,16 @@ export async function tidyCard(settings: Settings, line: string, rewrites?: Rewr
     signal: abort.signal,
     model: TIDY_MODEL,
     effort: 'low',
-    system: `${PRODUCT}\n${rewrites ? REWRITE_RULES : DUMP_RULES}`,
-    user: rewrites
+    system: `${TIDY_INTRO}\n${lineage ? lineageRules(!!lineage.smaller) : NEW_LINE_RULES}`,
+    user: lineage
       ? [
-        about, '', '## Earlier versions, newest first', ...rewrites.titles.map((t) => `- ${t}`),
-        '', "## The card's context", rewrites.context?.trim() || '(none)', '', '## The smaller rewrite', line,
+        about, '', '## Earlier titles, newest first', ...lineage.titles.map((t) => `- ${t}`),
+        '', "## The card's context", lineage.context?.trim() || '(none)', '', '## The line', line,
       ].join('\n')
       : `${about}\n\nThe line:\n${line}`,
     tool: {
       name: 'tidy_card',
-      description: 'The short title and the context for Claude.',
+      description: 'The title and the context for Claude.',
       input_schema: {
         type: 'object' as const,
         properties: { title: { type: 'string' }, context: { type: 'string' } },
@@ -126,6 +153,8 @@ export async function tidyCard(settings: Settings, line: string, rewrites?: Rewr
       },
     },
     maxTokens: 2000,
+  }).catch((e) => {
+    throw abort.signal.aborted ? new Error(`Claude took longer than ${TIDY_TIMEOUT_MS / 1000} seconds.`) : e;
   }).finally(() => clearTimeout(timeout));
   return { title: r.title.trim(), context: r.context.trim() };
 }

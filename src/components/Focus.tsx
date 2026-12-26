@@ -10,7 +10,7 @@ import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import { truncateQuote } from '../lib/chatRef';
 import { addDays, shortDay } from '../lib/dates';
 import { aiName } from '../lib/cards';
-import { suggestNext } from '../ai/small';
+import { canShorten, suggestNext } from '../ai/small';
 import { explain } from '../ai/client';
 import type { Card, PlanStep, StepGroup } from '../types';
 
@@ -71,6 +71,8 @@ function Stage() {
   const continuing = useApp((s) => s.continuing);
   const drafting = useApp((s) => s.drafting);
   const tidying = useApp((s) => s.tidying);
+  const tidyErrors = useApp((s) => s.tidyErrors);
+  const shorten = useApp((s) => s.shortenTitle);
   const shownId = card?.id;
   const shownStatus = card?.status;
   const shownTidying = !!shownId && tidying.includes(shownId);
@@ -101,7 +103,11 @@ function Stage() {
       </div>
       <h1 className={'stage-title' + (flash[step.cardId] ? ' flash-text' : '') + (shownTidying ? ' tidying' : '')} data-card-field="title" aria-busy={shownTidying}>{card.title}</h1>
       <p className="stage-why" data-card-field="why">{step.why}</p>
-      <CardHistory card={card} />
+      <div className="title-tools">
+        <CardHistory card={card} />
+        {!shownTidying && canShorten(card) && <button className="link onink" onClick={() => void shorten(card.id)}>Shorten title</button>}
+      </div>
+      {!shownTidying && tidyErrors[card.id] && canShorten(card) && <p className="inline-error" role="alert">Could not shorten this title. {tidyErrors[card.id]}</p>}
       {shownTidying
         ? <p className="settled-state" aria-busy="true">Claude is shortening this step into a title and context</p>
         : drafting === card.id

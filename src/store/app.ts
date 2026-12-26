@@ -7,11 +7,11 @@ import { fallbackStep, insertAt, syncSteps, toEnd } from '../lib/planSteps';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
 import { cardHistory, keepRevision } from '../lib/history';
-import { explain } from '../ai/client';
+import { explain, MissingKeyError } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
-import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard, type Rewrites } from '../ai/small';
+import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -77,6 +77,8 @@ interface State {
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
   drafting: string | null; // a card whose ready action (handoff draft or first step) Claude is writing
   tidying: string[]; // cards whose typed line Claude is splitting into a title and context
+  tidyErrors: Record<string, string>; // why Claude could not shorten a card's title, by card id, until the next try
+  skipReady: string | null; // a card whose ready count stays off when it settles, because it was off before "Shorten title"
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
   setScreen(s: Screen): void;
@@ -90,6 +92,7 @@ interface State {
   pauseRitualClock(): void;
   addCards(titles: string[]): void;
   patchCard(id: string, patch: Partial<Card>): void;
+  shortenTitle(cardId: string): Promise<void>;
   removeCard(id: string): void;
   setDelegation(id: string, target: Target, personId?: string): void;
   addPerson(name: string): string | undefined;
@@ -360,16 +363,24 @@ export const useApp = create<State>((set, get) => {
   };
 
   /**
-   * A long line gets a short title and its background moved to the context. A smaller rewrite
-   * (`rewrites` given) is always tidied, so its title reads on its own. A plan step that still
-   * reads as the old title takes the new one. Without a key, or when the call fails or times out,
-   * the card keeps its text as typed. Resolves once the card is settled either way.
+   * A long line gets a clear title and its background moved to the context. Claude also reads the
+   * card's earlier titles, so a line like "put it up" gets a title that names what "it" is.
+   * A smaller rewrite and a click on "Shorten title" (`force`) are tidied at any length.
+   * A plan step that still reads as the old title takes the new one. When the call fails or times
+   * out, the card keeps its text as typed and `tidyErrors` says why. Without a key, only a click
+   * reports it. Resolves once the card is settled either way.
    */
-  const tidy = async (c: Card, rewrites?: Rewrites): Promise<void> => {
-    if ((!rewrites && !needsTidy(c.title)) || !get().settings.apiKey.trim()) return;
+  const tidy = async (c: Card, opts: { smaller?: boolean; force?: boolean } = {}): Promise<void> => {
+    if (!opts.smaller && !opts.force && !needsTidy(c.title)) return;
+    if (!get().settings.apiKey.trim()) {
+      if (opts.force) setTidyError(c.id, explain(new MissingKeyError()));
+      return;
+    }
+    setTidyError(c.id, null);
     set({ tidying: [...get().tidying, c.id] });
     try {
-      const { title, context } = await tidyCard(get().settings, c.title, rewrites);
+      const titles = cardHistory(c, lineageCards(get()), get().settings.roster).slice(0, 5).map((v) => v.title);
+      const { title, context } = await tidyCard(get().settings, c.title, titles.length ? { titles, context: c.context, smaller: opts.smaller } : undefined);
       const now = card(c.id);
       if (!now || now.title !== c.title || !title) return;
       const merged = [now.context, context].filter(Boolean).join('\n');
@@ -377,11 +388,18 @@ export const useApp = create<State>((set, get) => {
       putPlan((p) => p.steps.some((st) => st.cardId === c.id && st.actionText === c.title)
         ? { ...p, steps: p.steps.map((st) => (st.cardId === c.id && st.actionText === c.title ? { ...st, actionText: title } : st)) }
         : p);
-    } catch {
-      // the card keeps its text as typed
+    } catch (e) {
+      // The card keeps its text as typed. An error for a title he has since replaced is not worth showing.
+      if (card(c.id)?.title === c.title) setTidyError(c.id, explain(e));
     } finally {
       set({ tidying: get().tidying.filter((id) => id !== c.id) });
     }
+  };
+
+  const setTidyError = (cardId: string, message: string | null) => {
+    const { [cardId]: old, ...rest } = get().tidyErrors;
+    if (message) set({ tidyErrors: { ...rest, [cardId]: message } });
+    else if (old) set({ tidyErrors: rest });
   };
 
   const snapshot = (): Snapshot => {
@@ -517,6 +535,8 @@ export const useApp = create<State>((set, get) => {
     continuing: null,
     drafting: null,
     tidying: [],
+    tidyErrors: {},
+    skipReady: null,
 
     async init(backend, user) {
       const today = todayNow();
@@ -535,7 +555,7 @@ export const useApp = create<State>((set, get) => {
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
-          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null, tidying: [],
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
         });
         // Card history reads the ancestors; the ritual can start while they load.
         void loadAncestors().catch(() => {});
@@ -578,7 +598,19 @@ export const useApp = create<State>((set, get) => {
       if (!c) return;
       const next = keepRevision(c, { ...c, ...patch }, 'edit', Date.now());
       putCards([next]);
-      if (next.title !== c.title) void tidy(next);
+      if (next.title === c.title) return;
+      setTidyError(id, null);
+      void tidy(next);
+    },
+
+    async shortenTitle(cardId) {
+      const c = card(cardId);
+      if (!c || get().tidying.includes(cardId)) return;
+      // The 10 second count stops while Claude works. It starts over after, unless he had it off.
+      const { timer } = get();
+      if (timer?.cardId === cardId && timer.mode === 'ready') set({ timer: null });
+      else if (!timer) set({ skipReady: cardId });
+      await tidy(c, { force: true });
     },
 
     removeCard(id) {
@@ -606,10 +638,9 @@ export const useApp = create<State>((set, get) => {
       if (!c || !smallerTitle.trim()) return;
       // The old card is archived; the smaller rewrite starts fresh on today's board but remembers its lineage.
       const next = successor(c, get().today, smallerTitle, { generation: c.generation + 1 });
-      const earlier = cardHistory(c, lineageCards(get()), get().settings.roster).slice(0, 4).map((v) => v.title);
       putCards([archive(c, 'Rewritten smaller'), next]);
       // His line leans on the old title, so Claude writes a title that reads on its own.
-      void tidy(next, { titles: [c.title, ...earlier], context: c.context });
+      void tidy(next, { smaller: true });
     },
 
     trayKeepAsIs(id) {
@@ -798,6 +829,10 @@ export const useApp = create<State>((set, get) => {
     stepShown(cardId) {
       // The next step form holds the stage, and a draft or title in the making is not ready to act on.
       if (get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
+      if (get().skipReady === cardId) {
+        set({ skipReady: null });
+        return;
+      }
       const { timer } = get();
       if (timer && timer.mode !== 'ready') return; // a running 5 minutes is never interrupted
       if (card(cardId)?.status !== 'active') {

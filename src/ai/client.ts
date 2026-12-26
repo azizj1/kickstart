@@ -59,6 +59,11 @@ export function explain(err: unknown): string {
   if (err instanceof Anthropic.AuthenticationError) return 'Claude rejected the API key. Check it in Settings.';
   if (err instanceof Anthropic.RateLimitError) return 'Claude is rate limiting this key. Wait a moment and try again.';
   if (err instanceof Anthropic.APIConnectionError) return 'Could not reach Claude. Check your connection and try again.';
+  if (err instanceof Anthropic.APIError) {
+    // The SDK's message is the status and raw JSON; the sentence inside is the useful part.
+    const inner = (err.error as { error?: { message?: string } } | undefined)?.error?.message;
+    return inner ?? err.message;
+  }
   if (err instanceof Error) return err.message;
   return 'Something went wrong talking to Claude.';
 }

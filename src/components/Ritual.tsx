@@ -142,6 +142,8 @@ function DumpStep({ board }: { board: Card[] }) {
   const patchCard = useApp((s) => s.patchCard);
   const startClock = useApp((s) => s.startRitualClock);
   const tidying = useApp((s) => s.tidying);
+  const tidyErrors = useApp((s) => s.tidyErrors);
+  const shorten = useApp((s) => s.shortenTitle);
   const [text, setText] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -223,6 +225,12 @@ function DumpStep({ board }: { board: Card[] }) {
                 aria-label="Task title"
               />
               {c.context && <span className="dump-context">{c.context}</span>}
+              {tidyErrors[c.id] && (
+                <span className="dump-failed" role="alert">
+                  Could not shorten this title. {tidyErrors[c.id]}{' '}
+                  <button className="link" onClick={() => void shorten(c.id)}>Try again</button>
+                </span>
+              )}
             </div>
             {c.generation > 0 && <span className="tag">smaller rewrite</span>}
             {c.kind !== 'task' && <span className="tag">follow up</span>}
