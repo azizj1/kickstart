@@ -136,6 +136,56 @@ describe('dumping tasks', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('summarizes a plain line from 10 words, and leaves 9 words alone', async () => {
+    // given an empty board and Claude ready to summarize
+    await app().init(emptyBackend(), null);
+    create.mockResolvedValue(tidyAnswer('Ask Dana for the venue contract', 'It is due Friday.'));
+
+    // when a 9 word line is dumped
+    app().addCards(['Ask Dana to send the venue contract by Friday']);
+
+    // then Claude was not asked
+    expect(create).not.toHaveBeenCalled();
+
+    // when a 10 word line is dumped
+    app().addCards(['Ask Dana to send the venue contract by Friday morning']);
+    await settled();
+
+    // then it was summarized
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(boardCards(app()).map((c) => c.title)).toContain('Ask Dana for the venue contract');
+  });
+
+  it('summarizes a long title typed over a card, and keeps both earlier versions', async () => {
+    // given a short card on the board
+    await app().init(emptyBackend(), null);
+    app().addCards(['Talk to Jordan']);
+    create.mockResolvedValue(tidyAnswer('Decide what to tell Jordan', 'Jordan Lee is the coach at the swim club.'));
+
+    // when the user types a long title over it
+    app().patchCard(onlyCard().id, { title: LONG });
+    await settled();
+
+    // then the title is short again and nothing he typed is lost
+    expect(onlyCard()).toMatchObject({ title: 'Decide what to tell Jordan', context: 'Jordan Lee is the coach at the swim club.' });
+    expect(cardHistory(onlyCard(), [], []).map((v) => v.title).sort()).toEqual([LONG, 'Talk to Jordan'].sort());
+  });
+
+  it('does not summarize when an edit leaves the title alone', async () => {
+    // given a long card Claude could not summarize
+    await app().init(emptyBackend(), null);
+    create.mockRejectedValue(new Error('network down'));
+    app().addCards([LONG]);
+    await settled();
+
+    // when the user moves it on the matrix
+    app().patchCard(onlyCard().id, { x: 0.2, y: 0.8 });
+
+    // then Claude is not asked again
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(app().tidying).toEqual([]);
+  });
+
   it('never overwrites a title the user changed while Claude was working', async () => {
     // given a long line being summarized
     await app().init(emptyBackend(), null);

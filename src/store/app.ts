@@ -76,7 +76,7 @@ interface State {
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
   drafting: string | null; // a card whose ready action (handoff draft or first step) Claude is writing
-  tidying: string[]; // cards whose dump line Claude is splitting into a title and context
+  tidying: string[]; // cards whose typed line Claude is splitting into a title and context
 
   init(backend: Backend, user: AppUser | null): Promise<void>;
   setScreen(s: Screen): void;
@@ -575,7 +575,10 @@ export const useApp = create<State>((set, get) => {
 
     patchCard(id, patch) {
       const c = card(id);
-      if (c) putCards([keepRevision(c, { ...c, ...patch }, 'edit', Date.now())]);
+      if (!c) return;
+      const next = keepRevision(c, { ...c, ...patch }, 'edit', Date.now());
+      putCards([next]);
+      if (next.title !== c.title) void tidy(next);
     },
 
     removeCard(id) {
@@ -644,7 +647,9 @@ export const useApp = create<State>((set, get) => {
       if (!c || !title.trim()) return;
       // The old card is marked done and stays as history; the new task starts fresh on today's board and
       // descends from it. Generation counts keep rewrites, so it carries over unchanged.
-      putCards([finish(c, 'done', Date.now(), 'Done, turned into a new task'), successor(c, get().today, title)]);
+      const next = successor(c, get().today, title);
+      putCards([finish(c, 'done', Date.now(), 'Done, turned into a new task'), next]);
+      void tidy(next);
     },
 
     upcomingMove(id, day) {
@@ -736,8 +741,12 @@ export const useApp = create<State>((set, get) => {
     async addCardToPlan(line) {
       const title = line.trim();
       if (!title) return;
-      const c = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none' });
-      putCards([c], true);
+      const added = makeCard(get().today, title, { x: 0.5, y: 0.5, target: 'none' });
+      putCards([added], true);
+      // Claude places the card by its tidied title.
+      await tidy(added);
+      const c = card(added.id);
+      if (c?.status !== 'active') return; // he finished or removed it meanwhile
       await get().sendChat(
         `I just added a card: "${c.title}" (id ${c.id}). It has a placeholder step at the end of the plan. Judge its aversion and importance, set a delegation target if one is obvious, write its ready action with update_step, and move it to where the ordering rule puts it. Do not touch finished steps. Do not add another card for it.`,
         `Added a card: ${c.title}`,

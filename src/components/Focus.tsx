@@ -441,6 +441,7 @@ function PlanList() {
   const setScreen = useApp((s) => s.setScreen);
   const buildPlan = useApp((s) => s.buildPlan);
   const planning = useApp((s) => s.planning);
+  const tidying = useApp((s) => s.tidying);
   const [title, setTitle] = useState('');
   const nowId = useApp((s) => currentStep(s)?.cardId ?? null);
   const peekId = useApp((s) => s.peekId);
@@ -478,7 +479,7 @@ function PlanList() {
               <button className="plan-row" onClick={() => setPeek(st.cardId === nowId ? null : st.cardId)} aria-current={shownId === st.cardId}>
                 <span className="plan-title">{c.title}</span>
                 <span className="plan-meta">
-                  {state === 'open' ? GROUP[st.group] : state === 'done' ? 'Done' : 'Dropped'}
+                  {tidying.includes(c.id) ? 'Claude is shortening this' : state === 'open' ? GROUP[st.group] : state === 'done' ? 'Done' : 'Dropped'}
                 </span>
               </button>
               <CardHistory card={c} />

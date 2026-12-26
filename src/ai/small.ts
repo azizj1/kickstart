@@ -64,13 +64,13 @@ export async function draftReadyAction(ctx: Ctx, card: Card): Promise<string> {
   return r.text.trim();
 }
 
-/** The model for tidying dump lines: it runs once per long card, so it is the small, cheap one. */
+/** The model for tidying typed task lines: it runs once per long card, so it is the small, cheap one. */
 export const TIDY_MODEL = 'claude-haiku-5-5';
-const TIDY_MIN_WORDS = 20;
+const TIDY_MIN_WORDS = 10;
 /** Past this, tidying gives up and the card keeps the line as typed. */
 export const TIDY_TIMEOUT_MS = 12_000;
 
-/** A dump line gets tidied when it is long or carries bracketed background. Short plain lines keep his words. */
+/** A typed task line gets tidied when it is long or carries bracketed background. Short plain lines keep his words. */
 export function needsTidy(line: string): boolean {
   return /[([]/.test(line) || line.trim().split(/\s+/).length >= TIDY_MIN_WORDS;
 }
@@ -83,12 +83,12 @@ export interface Rewrites {
 
 const REWRITE_RULES = `
 The line is a smaller rewrite of an earlier task, typed with the earlier task in mind, so on its own it can lean on words that are not in it ("just the intro", "call them first"). The earlier versions and the context the card already carries are given below. Split it into:
-- title: the smaller step as one short line, at most 12 words, starting with a verb, that makes sense to someone who never saw the earlier versions. Name what it is about from the earlier versions. Keep the smaller scope of the line, never the size of the earlier task. Keep the user's own words where they fit. No parentheses.
+- title: the smaller step as one short line, at most 9 words, starting with a verb, that makes sense to someone who never saw the earlier versions. Name what it is about from the earlier versions. Keep the smaller scope of the line, never the size of the earlier task. Keep the user's own words where they fit. No parentheses.
 - context: every fact from the line that the title leaves out, written as plain sentences that make sense on their own. Leave out what the card's context already says. Keep every number, name, date, and quote. Add nothing that is not in the line or the earlier versions. Empty when the title already says everything.`;
 
 const DUMP_RULES = `
 The user typed one task line in a hurry, often with background crammed into parentheses or brackets. Split it into:
-- title: the task itself as one short line, at most 12 words, starting with a verb. Keep the user's own words where they fit. No parentheses.
+- title: the task itself as one short line, at most 9 words, starting with a verb. Keep the user's own words where they fit. No parentheses.
 - context: every other fact from the line, written as plain sentences that make sense on their own, without the title next to them. Resolve fragments using the rest of the line: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." and "(when it should be $120/mo/kid)" becomes "The standard rate is $120 per kid per month." Keep every number, name, date, and quote. Add nothing that is not in the line. Empty when the title already says everything.`;
 
 /**
