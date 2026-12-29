@@ -48,6 +48,10 @@ export async function suggestNextSteps(ctx: Ctx, done: Card): Promise<NextOption
 The user just marked one card done. Suggest what could come next because of it. They pick at most one, with one click.
 
 * Return 0 to 3 steps, best first. Return one when only one makes sense. Return none when the task is simply finished: most errands are, and a made up step only adds clutter.
+* Take the title at its word: "finish the last 8" means all 8 are finished. The exception is a card that names something that could have stopped it (a daily limit, a retry, a reply to wait for). "Done" then only means the user did what they could that day. The first step checks whether it went through, or tries again on the day that becomes possible. Leave out steps that only make sense once it went through.
+* Preparing for something is not doing it. After prep for a talk, a call, or a visit, the next step is to have it, never what comes after it.
+* No filler. Never suggest writing down what happened, saving a record, or rereading finished work the user did themselves.
+* Performance reviews, ratings, pay, and other private facts about people are the user's alone. Never suggest showing them to a report or a coworker.
 * Each step follows from the finished card. Never repeat a card already on the board or in the plan.
 * title: one short line that makes sense on its own, starting with a verb, small enough to start in 5 minutes, concrete enough that "done" is obvious.
 * kind: "followup" only for checking in with a person about something the user asked them for. Everything else is "task".

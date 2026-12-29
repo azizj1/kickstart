@@ -863,7 +863,8 @@ export const useApp = create<State>((set, get) => {
       const done = card(cardId);
       if (!done) return;
       const { settings, today, timer } = get();
-      const fallback = done.target === 'person' ? [checkInOption(done, today, settings.roster)] : [];
+      const checkIn = checkInOption(done, today, settings.roster);
+      const fallback = checkIn ? [checkIn] : [];
       // The options take the stage, so a ready count for any step stops too.
       if (timer?.mode === 'ready') set({ timer: null });
       set({ peekId: null, continuing: null, added: null });

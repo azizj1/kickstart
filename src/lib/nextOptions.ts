@@ -47,9 +47,13 @@ const isRealDay = (s: string): boolean => {
   return toDay(new Date(y, m - 1, d)) === s;
 };
 
-/** The check in the app writes itself, for a message to a person when Claude did not offer one. */
-export function checkInOption(done: Card, today: Day, roster: Person[]): NextOption {
-  const who = roster.find((p) => p.id === done.personId)?.name ?? 'them';
+/**
+ * The check in the app writes itself, for a message to a person when Claude did not offer one.
+ * Null when the finished card did not go to someone on the roster: there is no one to name.
+ */
+export function checkInOption(done: Card, today: Day, roster: Person[]): NextOption | null {
+  const who = done.target === 'person' ? roster.find((p) => p.id === done.personId)?.name : undefined;
+  if (!who) return null;
   return {
     id: newId(),
     title: `Check in with ${who} about: ${followUpSubject(done)}`,
@@ -64,7 +68,7 @@ export function checkInOption(done: Card, today: Day, roster: Person[]): NextOpt
  * Claude's suggestions, made safe to show: at most three, each with a title and a day that exists and
  * is not past. A follow up needs a person, the one named or the one the finished card went to; without
  * one it is his own task. A task for someone who is not on the roster is his own too.
- * A finished task that went to a person always keeps a check in among the options.
+ * A finished task that went to a person on the roster always keeps a check in among the options.
  */
 export function readOptions(raw: RawOption[], done: Card, today: Day, roster: Person[]): NextOption[] {
   const options = raw.filter((r) => r.title?.trim()).slice(0, MAX_OPTIONS).map((r): NextOption => {
@@ -83,8 +87,6 @@ export function readOptions(raw: RawOption[], done: Card, today: Day, roster: Pe
       : 'later';
     return { id: newId(), title: r.title!.trim(), kind, when, target, personId };
   });
-  if (done.kind === 'task' && done.target === 'person' && !options.some((o) => o.kind === 'followup')) {
-    return [...options.slice(0, MAX_OPTIONS - 1), checkInOption(done, today, roster)];
-  }
-  return options;
+  const checkIn = done.kind === 'task' && !options.some((o) => o.kind === 'followup') ? checkInOption(done, today, roster) : null;
+  return checkIn ? [...options.slice(0, MAX_OPTIONS - 1), checkIn] : options;
 }

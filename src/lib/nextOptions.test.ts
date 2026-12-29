@@ -58,6 +58,10 @@ describe('readOptions', () => {
     expect(options[2]).toMatchObject({ kind: 'followup', when: '2026-12-31', personId: 'p1' });
   });
 
+  it('adds no check in when the card went to a person who is not named', () => {
+    expect(read([], done({ target: 'person' }))).toEqual([]);
+  });
+
   it('suggests nothing when Claude has nothing', () => {
     expect(read([])).toEqual([]);
   });
