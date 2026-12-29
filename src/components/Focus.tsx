@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, buildCtx, currentStep, isDay, stepOpen, timerRunning, useApp, type HandOff, type When } from '../store/app';
+import { boardCards, currentStep, stepOpen, timerRunning, useApp, type HandOff } from '../store/app';
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
@@ -9,10 +9,10 @@ import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import { truncateQuote } from '../lib/chatRef';
 import { addDays, shortDay } from '../lib/dates';
-import { aiName } from '../lib/cards';
-import { canShorten, suggestNext } from '../ai/small';
-import { explain } from '../ai/client';
-import type { Card, PlanStep, StepGroup } from '../types';
+import { aiName, targetName } from '../lib/cards';
+import { canShorten } from '../ai/small';
+import { isDay, type NextOption, type When } from '../lib/nextOptions';
+import type { Card, Day, PlanStep, StepGroup } from '../types';
 
 const GROUP: Record<StepGroup, string> = {
   handoff: 'Hand off',
@@ -69,6 +69,7 @@ function Stage() {
   // Going to a step counts down 10 seconds, then starts its 5 minutes.
   const stepShown = useApp((s) => s.stepShown);
   const continuing = useApp((s) => s.continuing);
+  const offer = useApp((s) => s.offer);
   const drafting = useApp((s) => s.drafting);
   const tidying = useApp((s) => s.tidying);
   const tidyErrors = useApp((s) => s.tidyErrors);
@@ -78,9 +79,11 @@ function Stage() {
   const shownTidying = !!shownId && tidying.includes(shownId);
   useEffect(() => {
     if (shownId) stepShown(shownId);
-  }, [shownId, shownStatus, continuing, drafting, shownTidying, stepShown]);
+  }, [shownId, shownStatus, offer, continuing, drafting, shownTidying, stepShown]);
 
-  // "Done, next step": the form holds the stage until he adds the next step or says there is none.
+  // After Done, the suggested next steps hold the stage until he adds one, types his own, or moves on.
+  const offered = offer ? cards.find((c) => c.id === offer.cardId) : undefined;
+  if (offer && offered) return <NextOffer card={offered} options={offer.options} />;
   const finished = continuing ? cards.find((c) => c.id === continuing) : undefined;
   if (finished) return <ContinueForm card={finished} />;
 
@@ -91,6 +94,7 @@ function Stage() {
 
   return (
     <section className="stage" key={step.cardId + (flash[step.cardId] ?? '')} data-card-id={card.id}>
+      <AddedNote />
       <div className="progress" aria-label={`Step ${position} of ${total}`}>
         <span className="progress-count">{peeking ? `Step ${position} of ${total}` : `${settled + 1} of ${total}`}</span>
         <span className="progress-bar"><i style={{ width: `${(settled / total) * 100}%` }} /></span>
@@ -117,8 +121,77 @@ function Stage() {
   );
 }
 
+/** A day as he reads it on a next step: Now, Today, Tomorrow, or a short date. */
+const whenLabel = (when: When, today: Day) =>
+  when === 'now' ? 'Now' : when === 'later' ? 'Today' : when === addDays(today, 1) ? 'Tomorrow' : shortDay(when);
+
+/** What could come next after the card he just finished. One click on Add takes a suggestion on the day shown. */
+function NextOffer({ card, options }: { card: Card; options: NextOption[] | null }) {
+  const today = useApp((s) => s.today);
+  const roster = useApp((s) => s.settings.roster);
+  const add = useApp((s) => s.addOption);
+  const setDay = useApp((s) => s.setOptionDay);
+  const typeOwn = useApp((s) => s.startContinue);
+  const close = useApp((s) => s.closeOffer);
+  return (
+    <section className="stage next-step" aria-busy={!options}>
+      <p className="next-done">Done: {card.title}</p>
+      {options ? (
+        <>
+          <h1 className="stage-title">{options.length > 1 ? 'Pick a next step' : 'Add this next step?'}</h1>
+          <ul className="next-list">
+            {options.map((o) => {
+              const label = whenLabel(o.when, today);
+              const who = o.kind === 'task' && o.target !== 'none' ? targetName(o.target, roster.find((p) => p.id === o.personId)) : null;
+              return (
+                <li key={o.id}>
+                  <p className="next-title">{o.title}{who && <span>Hand to {who}</span>}</p>
+                  <div className="row">
+                    <DatePicker
+                      value={o.when === 'now' ? '' : o.when === 'later' ? today : o.when}
+                      min={today}
+                      today={today}
+                      onChange={(d) => setDay(o.id, d)}
+                      label={label}
+                      ariaLabel={`Day for "${o.title}": ${label}`}
+                      className="btn onink next-day"
+                    />
+                    <button className="btn hot" aria-label={`Add "${o.title}"`} onClick={() => void add(o.id)}>Add</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <p className="first-step drafting" role="status">
+          <i className="spinner onink" aria-hidden="true" />Claude is thinking of next steps
+        </p>
+      )}
+      <div className="stage-foot">
+        <button className="link onink" onClick={() => typeOwn(card.id)}>Type my own</button>
+        <button className="link onink" onClick={close}>Nothing more</button>
+      </div>
+    </section>
+  );
+}
+
+/** Says what was just added, with Undo, until he starts or finishes something. */
+function AddedNote() {
+  const added = useApp((s) => s.added);
+  const today = useApp((s) => s.today);
+  const undo = useApp((s) => s.undoAdded);
+  if (!added) return null;
+  return (
+    <p className="added-note" role="status">
+      <span>Added for {whenLabel(added.when, today).replace(/^(Now|Today|Tomorrow)$/, (w) => w.toLowerCase())}: {added.title}</span>
+      <button className="link onink" onClick={undo}>Undo</button>
+    </p>
+  );
+}
+
 /**
- * The next small step toward the same bigger task, typed right after finishing a card.
+ * The next small step toward the same bigger task, typed right after finishing a card ("Type my own").
  * The new card descends from the finished one. It is his own 5 minute step unless he hands it off,
  * and it shows now, later today, or in the tray on a day he picks.
  */
@@ -130,8 +203,6 @@ function ContinueForm({ card }: { card: Card }) {
   const [title, setTitle] = useState('');
   const [when, setWhen] = useState<When>('now');
   const [to, setTo] = useState('mine');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
   const tomorrow = addDays(today, 1);
   const picked = isDay(when) && when !== tomorrow;
 
@@ -144,18 +215,6 @@ function ContinueForm({ card }: { card: Card }) {
     if (title.trim()) void go(card.id, title, handOff, when);
   };
 
-  const suggest = async () => {
-    setBusy(true);
-    setErr('');
-    try {
-      setTitle(await suggestNext(buildCtx(useApp.getState()), card));
-    } catch (e) {
-      setErr(explain(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <section className="stage next-step">
       <p className="next-done">Done: {card.title}</p>
@@ -165,9 +224,7 @@ function ContinueForm({ card }: { card: Card }) {
         <button className="btn hot big" disabled={!title.trim()} onClick={submit}>
           {when === 'now' ? 'Go' : when === 'later' ? 'Add for later today' : `Save for ${when === tomorrow ? 'tomorrow' : shortDay(when)}`}
         </button>
-        <button className="btn onink big" disabled={busy} onClick={suggest}>{busy ? 'Thinking' : 'Suggest one'}</button>
       </div>
-      {err && <p className="inline-error">{err}</p>}
       <div className="next-options">
         <div className="seg onink" role="group" aria-label="When">
           <span className="seg-label">When</span>
@@ -227,7 +284,6 @@ function RunningClock({ step, card, solo }: { step: PlanStep; card: Card; solo: 
   const keepGoing = useApp((s) => s.timerKeepGoing);
   const stop = useApp((s) => s.timerStop);
   const finish = useApp((s) => s.finishStep);
-  const next = useApp((s) => s.startContinue);
   const sendChat = useApp((s) => s.sendChat);
   const now = useNow(true);
   const rang = timer.mode === 'rang';
@@ -254,12 +310,10 @@ function RunningClock({ step, card, solo }: { step: PlanStep; card: Card; solo: 
       <div className="row">
         {rang && <button className="btn hot big" onClick={keepGoing}>Keep going</button>}
         {solo && !rang && <button className="btn hot big" onClick={() => finish(card.id, 'done')}>Done</button>}
-        {solo && !rang && <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>}
         {solo && rang ? (
           <>
             <button className="btn onink big" onClick={stopHere}>Stop here</button>
             <button className="btn onink big" onClick={() => finish(card.id, 'done')}>It's done</button>
-            <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>
           </>
         ) : (
           <button className="btn onink big" onClick={stop}>Stop the timer</button>
@@ -272,8 +326,8 @@ function RunningClock({ step, card, solo }: { step: PlanStep; card: Card; solo: 
 /**
  * The action for an open step, by kind:
  *
- *   handoff   draft box; Copy, Done, Done next step, Start 5 minutes (the clock runs as a strip above)
- *   timer     first step text; Start 5 minutes, Already done, Done next step
+ *   handoff   draft box; Copy, Done, Start 5 minutes (the clock runs as a strip above)
+ *   timer     first step text; Start 5 minutes, Already done
  *   verdict   Claude's call; Drop it or Let it wait, Start 5 minutes
  *
  * While the 5 minutes run on a timer or verdict step, the clock replaces all of it.
@@ -300,7 +354,6 @@ function DraftingAction({ card }: { card: Card }) {
 
 function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const finish = useApp((s) => s.finishStep);
-  const next = useApp((s) => s.startContinue);
   const moveToDay = useApp((s) => s.moveToDay);
   const today = useApp((s) => s.today);
   const editText = useApp((s) => s.editStepText);
@@ -314,7 +367,6 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
   const otherDay = (label: string, className: string) => (
     <DatePicker value="" min={tomorrow} today={today} onChange={(d) => moveToDay(card.id, d)} label={label} ariaLabel="Pick the day to do this" className={className} icon={false} />
   );
-  const doneNext = <button className="btn onink big" onClick={() => next(card.id)}>Done, next step</button>;
 
   if (running && kind !== 'handoff') {
     return <div className="action"><div className="row"><RunningClock step={step} card={card} solo /></div></div>;
@@ -343,7 +395,6 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
                 {copiedOnce ? 'Copy again' : step.actionType === 'message' ? 'Copy message' : 'Copy prompt'}
               </button>
               <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Done</button>
-              {doneNext}
               {!running && <StartTimer card={card} hot={false} />}
             </div>
           </>
@@ -355,7 +406,6 @@ function StepAction({ step, card }: { step: PlanStep; card: Card }) {
             <div className="row">
               <StartTimer card={card} hot />
               <button className="btn onink big" onClick={() => finish(card.id, 'done')}>Already done</button>
-              {doneNext}
             </div>
           </>
         )}
@@ -389,7 +439,7 @@ const draftRows = (text: string) => Math.min(14, Math.max(4, Math.ceil(text.leng
 /** A step looked at from the plan list after it was finished or dropped. */
 function SettledAction({ step, card }: { step: PlanStep; card: Card }) {
   const reopen = useApp((s) => s.reopenCard);
-  const next = useApp((s) => s.startContinue);
+  const next = useApp((s) => s.askNext);
   const hasText = step.actionText.trim().length > 0;
   return (
     <div className="action">
@@ -422,6 +472,7 @@ function AllClear() {
   const mins = day.firstStartAt && day.plan ? Math.max(0, Math.round((day.firstStartAt - day.plan.generatedAt) / 60000)) : null;
   return (
     <section className="stage clear">
+      <AddedNote />
       <p className="clear-eyebrow">All clear</p>
       <h1 className="stage-title">You got through everything you didn't want to do.</h1>
       <p className="clear-kicker">

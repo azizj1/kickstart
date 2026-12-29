@@ -63,7 +63,7 @@ export function isDelegated(card: Card): boolean {
 }
 
 /**
- * A task he saved for a later day ("Done, next step" with a date, or Do different day), now woken
+ * A task he saved for a later day (a next step with a date, or Do different day), now woken
  * into the tray. It still carries its `wakeDay`; a task left on an earlier board never has one.
  * It was written for the day it wakes, so it can be kept as is at any age.
  */

@@ -1,5 +1,7 @@
 import { structured } from './client';
 import { describeContext, PRODUCT, type Ctx } from './context';
+import { addDays, prettyDay } from '../lib/dates';
+import { CHECK_IN_WORKDAYS, readOptions, type NextOption, type RawOption } from '../lib/nextOptions';
 import type { Card, Day, Learning, Settings } from '../types';
 
 const textTool = (name: string, description: string) => ({
@@ -30,15 +32,57 @@ export async function draftCheckIn(ctx: Ctx, card: Card, sendDay: Day): Promise<
   return r.text.trim();
 }
 
-/** "Suggest one": the next small step after a card he just finished, toward the same bigger task. */
-export async function suggestNext(ctx: Ctx, card: Card): Promise<string> {
-  const r = await structured<{ text: string }>(ctx.settings, {
-    system: `${PRODUCT}\n\nThe user just finished one small step of a bigger task and wants to keep going. Write the next small step toward the same goal. One short line, starting with a verb, small enough to start in 5 minutes, concrete enough that "done" is obvious. Do not explain.`,
-    user: `${describeContext(ctx)}\n\nThe step just finished: "${card.title}" (card ${card.id}). Its earlier text on the board above shows the steps before it.`,
-    tool: textTool('next_step', 'The next step title.'),
-    maxTokens: 300,
-  });
-  return r.text.trim();
+/** Past this, suggesting next steps gives up. */
+export const NEXT_TIMEOUT_MS = 12_000;
+
+/** What could come next after the card he just finished: none, one, or a few to pick from. */
+export async function suggestNextSteps(ctx: Ctx, done: Card): Promise<NextOption[]> {
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), NEXT_TIMEOUT_MS);
+  // Weekday names are spelled out, since working them out from a date is easy to get wrong.
+  const days = Array.from({ length: 21 }, (_, i) => addDays(ctx.today, i)).map((d) => `${d} ${prettyDay(d)}`).join('\n');
+  const r = await structured<{ steps: RawOption[] }>(ctx.settings, {
+    signal: abort.signal,
+    system: `${PRODUCT}
+
+The user just marked one card done. Suggest what could come next because of it. They pick at most one, with one click.
+
+* Return 0 to 3 steps, best first. Return one when only one makes sense. Return none when the task is simply finished: most errands are, and a made up step only adds clutter.
+* Each step follows from the finished card. Never repeat a card already on the board or in the plan.
+* title: one short line that makes sense on its own, starting with a verb, small enough to start in 5 minutes, concrete enough that "done" is obvious.
+* kind: "followup" only for checking in with a person about something the user asked them for. Everything else is "task".
+* when: "now" when it should happen right away, "today" when it can wait until later today, or a date (YYYY-MM-DD) when a later day fits better. Use the calendar below. Keep work off weekends.
+* A message to a person: suggest a follow up, usually ${CHECK_IN_WORKDAYS} working days later, or earlier when a deadline calls for it. "Done" can mean the message was sent or that the person already answered. When you cannot tell, offer one step for each.
+* A prompt to an AI: "done" means the result came back, so the next step is usually to review it or use it.
+* target: who does the step. "none" means the user, and is the default. Use "person" with person_name only for someone they delegate to.`,
+    user: `${describeContext(ctx)}\n\n## Calendar, starting today\n${days}\n\nThe card just finished: "${done.title}" (card ${done.id}).${done.context ? ` Its context: ${done.context}` : ''}${done.note ? ` It followed up on: ${done.note}` : ''}`,
+    tool: {
+      name: 'next_steps',
+      description: 'The suggested next steps, best first. An empty list when nothing should follow.',
+      input_schema: {
+        type: 'object' as const,
+        properties: {
+          steps: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                kind: { type: 'string', enum: ['task', 'followup'] },
+                when: { type: 'string', description: '"now", "today", or a date as YYYY-MM-DD' },
+                target: { type: 'string', enum: ['none', 'person', 'workAi', 'personalAi'] },
+                person_name: { type: 'string' },
+              },
+              required: ['title', 'kind', 'when', 'target'],
+            },
+          },
+        },
+        required: ['steps'],
+      },
+    },
+    maxTokens: 1500,
+  }).finally(() => clearTimeout(timeout));
+  return readOptions(Array.isArray(r.steps) ? r.steps : [], done, ctx.today, ctx.settings.roster);
 }
 
 /** Past this, writing his own first step gives up and the step stays on the title. */

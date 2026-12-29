@@ -36,7 +36,7 @@ const app = () => useApp.getState();
 const planIds = () => app().day.plan!.steps.map((s) => s.cardId);
 const cardTitled = (title: string) => app().cards.find((c) => c.title === title)!;
 
-describe('done, next step', () => {
+describe('typing his own next step', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 12, 9, 0));
@@ -57,7 +57,8 @@ describe('done, next step', () => {
     it('marks the card done and holds the stage for the next step', () => {
       // given the first step is open
 
-      // when he presses done, next step
+      // when he presses done and then types his own
+      app().finishStep('a', 'done');
       app().startContinue('a');
 
       // then the card is done and the form is up for it
@@ -67,7 +68,7 @@ describe('done, next step', () => {
     });
 
     it('puts a linked card right after the finished one and shows it on the stage', async () => {
-      // given he pressed done, next step on the first card
+      // given he opened the next step form on the first card
       app().startContinue('a');
 
       // when he types the next step and goes
@@ -83,7 +84,7 @@ describe('done, next step', () => {
     });
 
     it('makes the new card his own timer step with the old matrix position, context, and rewrite count', async () => {
-      // given he pressed done, next step on a placed card with context that was rewritten twice, with no API key set
+      // given he opened the next step form on a placed card with context that was rewritten twice, with no API key set
       app().startContinue('a');
 
       // when he adds the next step
@@ -98,7 +99,8 @@ describe('done, next step', () => {
     });
 
     it('leaves the card done and adds nothing when there is no next step', () => {
-      // given he pressed done, next step
+      // given he pressed done and opened the form
+      app().finishStep('a', 'done');
       app().startContinue('a');
 
       // when he says there is nothing more
@@ -111,7 +113,7 @@ describe('done, next step', () => {
     });
 
     it('does nothing when the next step is blank', async () => {
-      // given he pressed done, next step
+      // given he opened the next step form
       app().startContinue('a');
 
       // when he goes with only spaces typed
@@ -126,7 +128,7 @@ describe('done, next step', () => {
       // given the 5 minutes are running on the first card
       app().startTimer('a');
 
-      // when he presses done, next step and the stage reports the step behind the form
+      // when he opens the next step form and the stage reports the step behind the form
       app().startContinue('a');
       app().stepShown('b');
 
@@ -135,7 +137,7 @@ describe('done, next step', () => {
     });
 
     it('puts a next step for later today at the end of the plan and moves on', async () => {
-      // given he pressed done, next step
+      // given he opened the next step form
       app().startContinue('a');
 
       // when he adds the next step for later today
@@ -148,7 +150,7 @@ describe('done, next step', () => {
     });
 
     it('keeps a next step for a later day off today and sleeping until then', async () => {
-      // given he pressed done, next step
+      // given he opened the next step form
       app().startContinue('a');
 
       // when he saves the next step for the 14th
@@ -189,7 +191,7 @@ describe('done, next step', () => {
     const { backend } = memoryBackend([delegated, boardCard({ id: 'b', createdAt: 1 })], plannedDay(['a', 'b']));
     await app().init(backend, null);
 
-    // when he presses done, next step on it and adds the next step
+    // when he opens the next step form on it and adds the next step
     app().startContinue('a');
     await app().continueCard('a', 'Check the numbers against the sheet');
 

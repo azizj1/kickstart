@@ -4,6 +4,7 @@ import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
 import { aiName, archive, finish, followUpSubject, handoffAction, makeCard, moveTo, reopen, sleepUntil, successor, toBoard } from '../lib/cards';
 import { fallbackStep, insertAt, syncSteps, toEnd } from '../lib/planSteps';
+import { checkInOption, isDay, type NextOption, type When } from '../lib/nextOptions';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
 import { cardHistory, keepRevision } from '../lib/history';
@@ -11,7 +12,7 @@ import { explain, MissingKeyError } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
 import { runChatTurn } from '../ai/chat';
-import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, tidyCard } from '../ai/small';
+import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, suggestNextSteps, tidyCard } from '../ai/small';
 import {
   emptyDay, emptySettings,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
@@ -47,10 +48,20 @@ export interface HandOff {
   personId?: string;
 }
 
-/** When a next step shows up: on the stage now, at the end of today's plan, or in the tray on a later day. */
-export type When = 'now' | 'later' | Day;
+/** Suggested next steps for a card he just finished; `options` is null while Claude works on them. */
+export interface Offer {
+  cardId: string;
+  options: NextOption[] | null;
+}
 
-export const isDay = (w: When): w is Day => w !== 'now' && w !== 'later';
+/** What to undo after he adds a suggestion: the card it made, the finished card as it was, and the options. */
+interface AddedNext {
+  newId: string;
+  title: string;
+  when: When;
+  old: Card;
+  options: NextOption[];
+}
 
 export type Screen = 'auto' | 'ritual' | 'settings' | 'archive' | 'upcoming';
 
@@ -75,6 +86,8 @@ interface State {
   timer: TimerState | null;
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
+  offer: Offer | null; // suggested next steps after Done; they hold the stage until he picks or moves on
+  added: AddedNext | null; // the suggestion he just added, for Undo
   drafting: string | null; // a card whose ready action (handoff draft or first step) Claude is writing
   tidying: string[]; // cards whose typed line Claude is splitting into a title and context
   tidyErrors: Record<string, string>; // why Claude could not shorten a card's title, by card id, until the next try
@@ -110,6 +123,7 @@ interface State {
   upcomingMove(id: string, day: Day): void;
   upcomingBringToday(id: string): void;
   upcomingDrop(id: string): void;
+  upcomingReplied(id: string): void;
 
   // plan and focus
   buildPlan(): Promise<void>;
@@ -122,7 +136,12 @@ interface State {
   dismissChallenge(cardId: string): void;
   addCardToPlan(title: string): Promise<void>;
 
-  // done, next step
+  // what comes next after Done
+  askNext(cardId: string): void;
+  closeOffer(): void;
+  setOptionDay(id: string, day: Day): void;
+  addOption(id: string): Promise<void>;
+  undoAdded(): void;
   startContinue(cardId: string): void;
   cancelContinue(): void;
   continueCard(cardId: string, line: string, handOff?: HandOff, when?: When): Promise<void>;
@@ -324,7 +343,7 @@ export const useApp = create<State>((set, get) => {
   };
 
   /**
-   * "Done, next step": `old` is finished and a new card that descends from it carries the next small
+   * What comes next: `old` is finished and a new card that descends from it carries the next small
    * step toward the same bigger task. The new card keeps the matrix position, context, and rewrite count.
    *
    *   now      its step goes right after the old one and takes the stage
@@ -393,6 +412,29 @@ export const useApp = create<State>((set, get) => {
       if (card(c.id)?.title === c.title) setTidyError(c.id, explain(e));
     } finally {
       set({ tidying: get().tidying.filter((id) => id !== c.id) });
+    }
+  };
+
+  /** The delegation fields of a next step he or Claude hands off. */
+  const handOffCard = (handOff?: HandOff): Partial<Card> =>
+    handOff ? { target: handOff.target, personId: handOff.personId, confidence: 'medium' } : {};
+
+  /** Claude writes the ready action of a next step that shows today: a draft when handed off, else the first 5 minutes. */
+  const writeReady = async (next: Card, handOff?: HandOff): Promise<void> => {
+    // A card saved for a later day gets its ready action from that day's plan.
+    if (next.status === 'sleeping') return;
+    // Without a key his own step stays a timer on the title; a handoff still reports the missing key.
+    if (!handOff && !get().settings.apiKey.trim()) return;
+    const person = get().settings.roster.find((p) => p.id === handOff?.personId);
+    set({ drafting: next.id, error: null });
+    try {
+      const text = await draftReadyAction(buildCtx(get()), card(next.id) ?? next);
+      patchStep(next.id, handOff ? handoffAction(handOff.target, person?.name, text) : { actionText: text });
+    } catch (e) {
+      // His own step works on the title alone, so only a failed handoff draft is reported.
+      if (handOff && card(next.id)) set({ error: explain(e) });
+    } finally {
+      if (get().drafting === next.id) set({ drafting: null });
     }
   };
 
@@ -533,6 +575,8 @@ export const useApp = create<State>((set, get) => {
     timer: null,
     peekId: null,
     continuing: null,
+    offer: null,
+    added: null,
     drafting: null,
     tidying: [],
     tidyErrors: {},
@@ -555,7 +599,7 @@ export const useApp = create<State>((set, get) => {
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
-          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, offer: null, added: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
         });
         // Card history reads the ancestors; the ritual can start while they load.
         void loadAncestors().catch(() => {});
@@ -565,7 +609,8 @@ export const useApp = create<State>((set, get) => {
     },
 
     setScreen: (screen) => set({ screen }),
-    setPeek: (peekId) => set({ peekId }),
+    // Going to a step from the plan list leaves any suggestions behind.
+    setPeek: (peekId) => set({ peekId, offer: null }),
     clearError: () => set({ error: null }),
 
     setRitualStep: (ritualStep) => putDay({ ritualStep }),
@@ -701,6 +746,12 @@ export const useApp = create<State>((set, get) => {
       putCards([archive(c, 'Dropped before its day')]);
     },
 
+    upcomingReplied(id) {
+      const c = card(id);
+      if (c?.status !== 'sleeping' || c.kind === 'task') return;
+      putCards([archive(c, 'They replied')]);
+    },
+
     async buildPlan() {
       const s = get();
       if (s.planning) return;
@@ -714,7 +765,7 @@ export const useApp = create<State>((set, get) => {
         const ended = clockRunning() ? { ritualEndedAt: now, ritualActiveMs: ritualClock.activeMs } : {};
         set({ ritualClock });
         putDay({ plan: result.plan, chat: [], ...ended });
-        set({ screen: 'auto', undo: null, peekId: null });
+        set({ screen: 'auto', undo: null, peekId: null, added: null });
       } catch (e) {
         set({ error: explain(e) });
       } finally {
@@ -726,8 +777,11 @@ export const useApp = create<State>((set, get) => {
       const c = card(cardId);
       if (!c) return;
       putCards([finish(c, status, Date.now())]);
-      if (status !== 'dropped') markStarted();
       leaveStage(cardId);
+      set({ added: null });
+      if (status === 'dropped') return;
+      markStarted();
+      get().askNext(cardId);
     },
 
     copiedStep(cardId) {
@@ -735,12 +789,13 @@ export const useApp = create<State>((set, get) => {
       putPlan((p) => toEnd(p, cardId));
       markStarted();
       leaveStage(cardId);
+      set({ added: null });
     },
 
     reopenCard(cardId) {
       const c = card(cardId);
       if (c) putCards([reopen(c)]);
-      set({ peekId: cardId });
+      set({ peekId: cardId, offer: null, added: null });
     },
 
     moveToDay(cardId, day) {
@@ -749,6 +804,7 @@ export const useApp = create<State>((set, get) => {
       // The card sleeps until that day, then wakes into the tray (rollover rule 3).
       putCards([moveTo(c, day)]);
       leaveStage(cardId);
+      set({ added: null });
     },
     editStepText: (cardId, text) => patchStep(cardId, { actionText: text }),
 
@@ -785,50 +841,87 @@ export const useApp = create<State>((set, get) => {
     },
 
     startContinue(cardId) {
-      const c = card(cardId);
-      if (!c) return;
-      if (c.status === 'active') {
-        putCards([finish(c, 'done', Date.now())]);
-        markStarted();
-      }
+      if (!card(cardId)) return;
       // The form takes the stage, so a ready count for any step stops too.
       if (get().timer?.mode === 'ready') set({ timer: null });
       leaveStage(cardId);
-      set({ continuing: cardId });
+      set({ continuing: cardId, offer: null, added: null });
     },
 
     cancelContinue: () => set({ continuing: null }),
 
     async continueCard(cardId, line, handOff, when = 'now') {
       const old = card(cardId);
-      if (!old) return;
-      const person = handOff?.target === 'person' ? get().settings.roster.find((p) => p.id === handOff.personId) : undefined;
-      const next = continueFrom(old, line, {
-        when,
-        card: handOff ? { target: handOff.target, personId: person?.id, confidence: 'medium' } : {},
-      });
+      const next = old && continueFrom(old, line, { when, card: handOffCard(handOff) });
       if (!next) return;
       // The ready action is written from the tidied title.
       await tidy(next);
-      // A card saved for a later day gets its ready action from that day's plan.
-      if (next.status === 'sleeping') return;
-      // Without a key his own step stays a timer on the title; a handoff still reports the missing key.
-      if (!handOff && !get().settings.apiKey.trim()) return;
-      set({ drafting: next.id, error: null });
-      try {
-        const text = await draftReadyAction(buildCtx(get()), card(next.id) ?? next);
-        patchStep(next.id, handOff ? handoffAction(handOff.target, person?.name, text) : { actionText: text });
-      } catch (e) {
-        // His own step works on the title alone, so only a failed handoff draft is reported.
-        if (handOff) set({ error: explain(e) });
-      } finally {
-        if (get().drafting === next.id) set({ drafting: null });
+      await writeReady(next, handOff);
+    },
+
+    askNext(cardId) {
+      const done = card(cardId);
+      if (!done) return;
+      const { settings, today, timer } = get();
+      const fallback = done.target === 'person' ? [checkInOption(done, today, settings.roster)] : [];
+      // The options take the stage, so a ready count for any step stops too.
+      if (timer?.mode === 'ready') set({ timer: null });
+      set({ peekId: null, continuing: null, added: null });
+      if (!settings.apiKey.trim()) {
+        set({ offer: fallback.length ? { cardId, options: fallback } : null });
+        return;
       }
+      const asked: Offer = { cardId, options: null };
+      set({ offer: asked });
+      void suggestNextSteps(buildCtx(get()), done).catch((e) => {
+        console.warn('Could not suggest next steps.', e);
+        return fallback;
+      }).then((options) => {
+        // He moved on or typed his own while Claude worked.
+        if (get().offer !== asked) return;
+        set({ offer: options.length ? { cardId, options } : null });
+      });
+    },
+
+    closeOffer: () => set({ offer: null }),
+
+    setOptionDay(id, day) {
+      const { offer, today } = get();
+      if (!offer?.options || day < today) return;
+      set({ offer: { ...offer, options: offer.options.map((o) => (o.id === id ? { ...o, when: day === today ? 'later' : day } : o)) } });
+    },
+
+    async addOption(id) {
+      const { offer } = get();
+      const option = offer?.options?.find((o) => o.id === id);
+      const old = offer && card(offer.cardId);
+      if (!offer?.options || !option || !old) return;
+      const handOff = option.target === 'none' ? undefined : { target: option.target, personId: option.personId };
+      const next = continueFrom(old, option.title, {
+        when: option.when,
+        card: { ...handOffCard(handOff), ...(option.kind === 'followup' ? { kind: 'followup', note: followUpSubject(old) } : {}) },
+      });
+      if (!next) return;
+      set({ offer: null, added: { newId: next.id, title: next.title, when: option.when, old, options: offer.options } });
+      // Claude wrote the title, so it needs no tidying.
+      await writeReady(next, handOff);
+    },
+
+    undoAdded() {
+      const { added, timer, drafting } = get();
+      if (!added) return;
+      const made = card(added.newId);
+      putCards([...(made ? [archive(made, 'Removed by undo')] : []), added.old]);
+      set({
+        added: null, peekId: null, continuing: null, offer: { cardId: added.old.id, options: added.options },
+        timer: timer?.mode === 'ready' || timer?.cardId === added.newId ? null : timer,
+        drafting: drafting === added.newId ? null : drafting,
+      });
     },
 
     stepShown(cardId) {
-      // The next step form holds the stage, and a draft or title in the making is not ready to act on.
-      if (get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
+      // The suggestions or the next step form hold the stage, and a draft or title in the making is not ready to act on.
+      if (get().offer || get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
       if (get().skipReady === cardId) {
         set({ skipReady: null });
         return;
@@ -847,7 +940,7 @@ export const useApp = create<State>((set, get) => {
       const c = card(cardId);
       if (c && !c.startedAt) putCards([{ ...c, startedAt: Date.now() }]);
       markStarted();
-      set({ timer: { cardId, startedAt: Date.now(), mode: 'down', seconds: 300 } });
+      set({ added: null, timer: { cardId, startedAt: Date.now(), mode: 'down', seconds: 300 } });
     },
     timerRang: () => set((s) => (s.timer ? { timer: { ...s.timer, mode: 'rang' } } : {})),
     timerKeepGoing: () => set((s) => (s.timer ? { timer: { ...s.timer, mode: 'up' } } : {})),
@@ -895,7 +988,7 @@ export const useApp = create<State>((set, get) => {
       }
       for (const prev of snap.cards) if (!current.has(prev.id)) changed.push(prev);
       putCards(changed, true);
-      set({ undo: null });
+      set({ undo: null, offer: null, added: null });
       putDay({ plan: snap.plan, chat: [...get().day.chat, { role: 'assistant', text: 'Undone. The board and plan are back to how they were before my last change.' }] });
       putSettings({ roster: snap.roster, learnings: snap.learnings });
     },

@@ -23,6 +23,7 @@ export function UpcomingPage() {
   const move = useApp((s) => s.upcomingMove);
   const bring = useApp((s) => s.upcomingBringToday);
   const drop = useApp((s) => s.upcomingDrop);
+  const replied = useApp((s) => s.upcomingReplied);
   const setScreen = useApp((s) => s.setScreen);
 
   const groups = useMemo(() => {
@@ -63,6 +64,7 @@ export function UpcomingPage() {
                     ariaLabel={`Day "${c.title}" comes back`}
                   />
                   <button className="link" onClick={() => bring(c.id)}>Bring to today</button>
+                  {c.kind !== 'task' && <button className="link" onClick={() => replied(c.id)}>They replied</button>}
                   <button className="link" onClick={() => drop(c.id)}>Drop</button>
                 </li>
               );
