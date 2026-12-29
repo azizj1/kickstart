@@ -2,7 +2,7 @@
 
 A daily activation tool. Each morning: write down what you are avoiding, place each task on one matrix (how much you dread it by how much it matters), say who could do it, and get a plan where every task ends in a ready first action: a drafted message, a prompt to paste into an AI, or a 5 minute timer.
 
-**Live at [azizj1.github.io/kickstart](https://azizj1.github.io/kickstart/).**
+**Live at [kickstart.day](https://kickstart.day/).**
 
 The full design and the reasons behind it are in [plan.md](plan.md). Read that before changing anything.
 
@@ -24,13 +24,13 @@ Firebase is configured, so the app asks for Google sign in. To try things withou
 3. **Firestore**: open Build, Firestore Database, Create database. Pick production mode and any region.
 4. **Rules**: in Firestore, open the Rules tab, paste the contents of [`firestore.rules`](firestore.rules), and publish. For a hard lock to your account only, use the commented variant in that file with your email.
 5. **Web app config**: open Project settings (gear icon), scroll to Your apps, add a Web app. Copy the `firebaseConfig` values into [`src/firebase-config.ts`](src/firebase-config.ts). These values are not secrets; the rules are what protect your data.
-6. **Authorized domain**: in Authentication, Settings, Authorized domains, add `azizj1.github.io` (localhost is already there for development).
+6. **Authorized domain**: in Authentication, Settings, Authorized domains, add `kickstart.day` (localhost is already there for development).
 
 ### 2. GitHub Pages
 
 1. In the repo on GitHub: Settings, Pages, set Source to **GitHub Actions**.
 2. Push to `main`. The workflow in `.github/workflows/deploy.yml` runs the tests, builds, and deploys.
-3. The app is served at `https://azizj1.github.io/kickstart/`.
+3. The app is served at `https://kickstart.day/`. The old `azizj1.github.io/kickstart` address redirects there.
 
 ### 3. Claude
 
