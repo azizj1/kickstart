@@ -315,7 +315,7 @@ Decided with Nanya on 2026-12-29. When it is built, move these rules into sectio
 ### 9.1 What he sees
 
 1. He presses Done (or It's done, or Already done) on any step: his own task, a handoff, or a follow up.
-2. The stage shows the suggestions right away, with no extra click: one to three options, each with a title, a date, and an Add button. One option is fine when only one makes sense.
+2. The stage asks Claude and shows the suggestions, with no extra click: one to three options, each with a title, a date, and an Add button. One option is fine when only one makes sense.
 3. Add creates that card on the date shown, and the next step in the plan comes up. He picks one; the others are discarded.
 
 * **The date can be changed.** Each option starts on the date Claude prefers. Clicking the date opens the app's `DatePicker` (today or any later day). Picking a day changes only that option and does not add it; Add confirms. Changing one option's date leaves the others alone.
@@ -343,14 +343,15 @@ Decided with Nanya on 2026-12-29. When it is built, move these rules into sectio
 
 ### 9.3 Timing
 
-* The call starts when the 5 minutes begin on a step or its draft is copied, so the options are usually ready at Done. Otherwise it starts at Done. A changed title or context makes a new call.
-* After Done the stage waits up to 4 seconds. Past that it moves on, and the options go under the finished card in the plan list when they arrive.
-* Options he has not answered are saved for the day, survive a refresh, and are gone the next day.
+* Claude is called once, when he presses Done. Nothing is asked for ahead of time and nothing is saved.
+* While Claude works, the stage shows "Claude is thinking of next steps", with "Type my own" and "Nothing more" ready to click, so he never has to wait.
+* Claude gets 12 seconds, as with tidying. Past that, or on an error, the screen is skipped (a message to a person shows the built in check in instead).
+* A refresh while the options show loses them. "Next step" on the done card asks again.
 
 ### 9.4 How it fits the code
 
 * `suggestNextSteps` in `src/ai/small.ts` replaces `suggestNext`. It uses the model from settings, since knowing when to stay quiet takes judgment. It returns 0 to 3 of `{ title, kind: task | followup, when: now | later | day, target?, personName? }`. A date in the past or one that is not valid falls back to the default for its kind.
-* The day document gains `nextSteps: { [cardId]: { forTitle, options[], answered } }`.
+* The options live in memory only, beside `continuing` in the store. The data model does not change.
 * A task option goes through `continueFrom`, so lineage, context, matrix position, and rewrite count carry over as today. It skips tidying (Claude wrote the title), and gets its ready action when it lands today.
 * A follow up option makes a card of the existing kind `followup`, with `parentId`, the person, and the subject in `note`. On its day the tray treats it like any follow up, so the tray rules do not change.
 * Changing a date before adding does not count as a move (`moves`).
@@ -358,4 +359,4 @@ Decided with Nanya on 2026-12-29. When it is built, move these rules into sectio
 
 ### 9.5 Tests
 
-Date fallback and working days; Add on now, today, and a later day; an option's changed date is the one used; the built in check in when Claude fails; nothing suggested skips the screen; a late answer lands in the plan list; Undo.
+Date fallback and working days; Add on now, today, and a later day; an option's changed date is the one used; the built in check in when Claude fails; nothing suggested skips the screen; Nothing more while Claude works ignores the late answer; Undo.
