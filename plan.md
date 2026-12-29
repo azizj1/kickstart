@@ -80,6 +80,7 @@ Additional plan behavior:
   * **It starts on its own.** Going to an open step (the next one coming up, or one picked from the plan list) counts down 10 seconds on the timer button ("5 minutes start in 8"), then starts the 5 minutes. Clicking the button during the count holds it off; the button then reads "Start 5 minutes" and starts at once. Going to another step during the count moves it there. A running 5 minutes is never interrupted by going to another step, and a finished or dropped step gets no count. The card counts as started only when the 5 minutes begin.
   * "Keep going": switches to counting up, no pressure.
   * "Stop here": the card is marked started, and Claude offers to shrink what remains (on tasks only he can do; on a handoff it just stops the clock).
+* **Coming change:** section 9 replaces "Done, next step" with suggestions shown right after Done. Until it is built, the rules below hold.
 * **Done, next step.** A card is often one small step toward a bigger task that lives in his head. Beside every done control (Done, It's done, Already done) sits "Done, next step". It marks the card done and puts a form on the stage: the finished title above an EMPTY field for the next step. "Suggest one" asks Claude for it.
   * The new card descends from the finished one (`parentId`) and keeps its matrix position, context, and rewrite count. The finished card is recorded as "Done, continued with a next step" and shows in the new card's history. The bigger task itself is never stored.
   * A long next step is tidied like a long dump line (section 2.1), with a 12 second limit. While Claude works, the stage shows the title dimmed with "Claude is shortening this step into a title and context", and the 10 second count waits. The step text takes the short title. On failure or timeout the card keeps the line as typed and the stage says why. The ready action is written after tidying, from the short title.
@@ -304,3 +305,57 @@ Details are in README.md.
 * A Cloud Function proxy for the API key: rejected; it needs the paid plan and the app stops being static.
 * Next.js on AWS Amplify: rejected as unnecessary for a static app.
 * Phone tuned layout: deferred.
+
+## 9. Decided, not built yet: next step suggestions after Done
+
+Decided with Nanya on 2026-12-29. When it is built, move these rules into sections 2.3, 4.2, 6.1 and 6.2 and delete this section.
+
+**Goal:** finishing any task offers what comes next, and he only has to confirm it. Example: after sending a handoff to Priya, "Check in with Priya about the launch checklist" for a few days later.
+
+### 9.1 What he sees
+
+1. He presses Done (or It's done, or Already done) on any step: his own task, a handoff, or a follow up.
+2. The stage shows the suggestions right away, with no extra click: one to three options, each with a title, a date, and an Add button. One option is fine when only one makes sense.
+3. Add creates that card on the date shown, and the next step in the plan comes up. He picks one; the others are discarded.
+
+* **The date can be changed.** Each option starts on the date Claude prefers. Clicking the date opens the app's `DatePicker` (today or any later day). Picking a day changes only that option and does not add it; Add confirms. Changing one option's date leaves the others alone.
+* **What a date means.** "Now": right after the finished card, on the stage. "Today": the end of today's plan. A later day: the card sleeps until then and comes back in the tray. Claude may prefer any of the three. Picking today in the calendar means the end of today's plan.
+* **Type my own** opens the current next step form (empty field, When, Hand this off), without "Suggest one".
+* **Nothing more** adds nothing and brings up the next step in the plan.
+* **Nothing to suggest:** the screen is skipped.
+* **Undo** shows on the next screen after an Add. It removes the new card and brings the suggestions back.
+* **One Done button.** "Done, next step" is removed everywhere. A done card opened from the plan list keeps "Next step", which shows its suggestions.
+* No suggestions for dropped cards, cards cleared from the tray (the ritual stays under 5 minutes), or cards finished through chat.
+
+### 9.2 What Claude suggests
+
+| He finished | Typical suggestion | Preferred date |
+| --- | --- | --- |
+| A message to a person | Check in with them | Two working days later, or earlier when a deadline calls for it |
+| A prompt to an AI | Review or use the result | Now or today |
+| His own task | The next small step toward the same goal | Now, today, or a later day |
+| A follow up | Nudge again, or act on the reply | Either |
+
+* Returning nothing is normal. The prompt says so, because made up steps would turn the app into a long lived todo list.
+* A message step may mean "I sent it" or "they answered". When Claude cannot tell, it offers an option for each.
+* Preferred dates skip weekends for work tasks.
+* A finished message to a person always has a check in option. If Claude fails or there is no API key, the app builds it: "Check in with X about Y", two working days later. For any other task a failure skips the screen.
+
+### 9.3 Timing
+
+* The call starts when the 5 minutes begin on a step or its draft is copied, so the options are usually ready at Done. Otherwise it starts at Done. A changed title or context makes a new call.
+* After Done the stage waits up to 4 seconds. Past that it moves on, and the options go under the finished card in the plan list when they arrive.
+* Options he has not answered are saved for the day, survive a refresh, and are gone the next day.
+
+### 9.4 How it fits the code
+
+* `suggestNextSteps` in `src/ai/small.ts` replaces `suggestNext`. It uses the model from settings, since knowing when to stay quiet takes judgment. It returns 0 to 3 of `{ title, kind: task | followup, when: now | later | day, target?, personName? }`. A date in the past or one that is not valid falls back to the default for its kind.
+* The day document gains `nextSteps: { [cardId]: { forTitle, options[], answered } }`.
+* A task option goes through `continueFrom`, so lineage, context, matrix position, and rewrite count carry over as today. It skips tidying (Claude wrote the title), and gets its ready action when it lands today.
+* A follow up option makes a card of the existing kind `followup`, with `parentId`, the person, and the subject in `note`. On its day the tray treats it like any follow up, so the tray rules do not change.
+* Changing a date before adding does not count as a move (`moves`).
+* The Upcoming page gains "They replied" on follow ups, which finishes the card. Today Drop is the only way to close one early.
+
+### 9.5 Tests
+
+Date fallback and working days; Add on now, today, and a later day; an option's changed date is the one used; the built in check in when Claude fails; nothing suggested skips the screen; a late answer lands in the plan list; Undo.
