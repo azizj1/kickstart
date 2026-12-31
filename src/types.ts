@@ -1,3 +1,5 @@
+import type { NextOption } from './lib/nextOptions';
+
 export type Day = string; // local calendar day, YYYY-MM-DD
 
 export type Target = 'person' | 'workAi' | 'personalAi' | 'none';
@@ -44,7 +46,14 @@ export interface Card {
   revisions?: Revision[]; // earlier text of this same card, oldest first
   startedAt?: number;
   completedAt?: number;
+  next?: NextSet; // on a finished card: suggested next steps he has not answered
   endedAs?: string; // what became of it, recorded when it is archived (shown on the Archive page)
+}
+
+/** The suggested next steps of one finished card. He adds one, or dismisses them all. */
+export interface NextSet {
+  options: NextOption[];
+  shownDay?: Day; // the day the tray step showed it; it is gone on a later day's open
 }
 
 export interface Person {

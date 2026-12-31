@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, currentStep, stepOpen, timerRunning, useApp, type HandOff } from '../store/app';
+import { boardCards, currentStep, offerHeld, stepOpen, timerRunning, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
@@ -9,10 +9,11 @@ import { fmt, timerValue, useNow } from './Timer';
 import { formatDuration, RITUAL_BUDGET_MS } from '../lib/ritualClock';
 import { truncateQuote } from '../lib/chatRef';
 import { addDays, shortDay } from '../lib/dates';
-import { aiName, targetName } from '../lib/cards';
+import { aiName } from '../lib/cards';
 import { canShorten } from '../ai/small';
-import { isDay, type NextOption, type When } from '../lib/nextOptions';
-import type { Card, Day, PlanStep, StepGroup } from '../types';
+import { isDay, type When } from '../lib/nextOptions';
+import { HandOffSelect, handOffFrom, NextOptions, whenPhrase } from './NextStep';
+import type { Card, PlanStep, StepGroup } from '../types';
 
 const GROUP: Record<StepGroup, string> = {
   handoff: 'Hand off',
@@ -69,7 +70,7 @@ function Stage() {
   // Going to a step counts down 10 seconds, then starts its 5 minutes.
   const stepShown = useApp((s) => s.stepShown);
   const continuing = useApp((s) => s.continuing);
-  const offer = useApp((s) => s.offer);
+  const offered = useApp(offerHeld);
   const drafting = useApp((s) => s.drafting);
   const tidying = useApp((s) => s.tidying);
   const tidyErrors = useApp((s) => s.tidyErrors);
@@ -79,11 +80,10 @@ function Stage() {
   const shownTidying = !!shownId && tidying.includes(shownId);
   useEffect(() => {
     if (shownId) stepShown(shownId);
-  }, [shownId, shownStatus, offer, continuing, drafting, shownTidying, stepShown]);
+  }, [shownId, shownStatus, offered, continuing, drafting, shownTidying, stepShown]);
 
   // After Done, the suggested next steps hold the stage until he adds one, types his own, or moves on.
-  const offered = offer ? cards.find((c) => c.id === offer.cardId) : undefined;
-  if (offer && offered) return <NextOffer card={offered} options={offer.options} />;
+  if (offered) return <NextOffer card={offered} />;
   const finished = continuing ? cards.find((c) => c.id === continuing) : undefined;
   if (finished) return <ContinueForm card={finished} />;
 
@@ -121,47 +121,19 @@ function Stage() {
   );
 }
 
-/** A day as he reads it on a next step: Now, Today, Tomorrow, or a short date. */
-const whenLabel = (when: When, today: Day) =>
-  when === 'now' ? 'Now' : when === 'later' ? 'Today' : when === addDays(today, 1) ? 'Tomorrow' : shortDay(when);
-
 /** What could come next after the card he just finished. One click on Add takes a suggestion on the day shown. */
-function NextOffer({ card, options }: { card: Card; options: NextOption[] | null }) {
-  const today = useApp((s) => s.today);
-  const roster = useApp((s) => s.settings.roster);
-  const add = useApp((s) => s.addOption);
-  const setDay = useApp((s) => s.setOptionDay);
+function NextOffer({ card }: { card: Card }) {
   const typeOwn = useApp((s) => s.startContinue);
-  const close = useApp((s) => s.closeOffer);
+  const putOff = useApp((s) => s.putOffNext);
+  const dismiss = useApp((s) => s.dismissNext);
+  const options = card.next?.options;
   return (
     <section className="stage next-step" aria-busy={!options}>
       <p className="next-done">Done: {card.title}</p>
       {options ? (
         <>
           <h1 className="stage-title">{options.length > 1 ? 'Pick a next step' : 'Add this next step?'}</h1>
-          <ul className="next-list">
-            {options.map((o) => {
-              const label = whenLabel(o.when, today);
-              const who = o.kind === 'task' && o.target !== 'none' ? targetName(o.target, roster.find((p) => p.id === o.personId)) : null;
-              return (
-                <li key={o.id}>
-                  <p className="next-title">{o.title}{who && <span>Hand to {who}</span>}</p>
-                  <div className="row">
-                    <DatePicker
-                      value={o.when === 'now' ? '' : o.when === 'later' ? today : o.when}
-                      min={today}
-                      today={today}
-                      onChange={(d) => setDay(o.id, d)}
-                      label={label}
-                      ariaLabel={`Day for "${o.title}": ${label}`}
-                      className="btn onink next-day"
-                    />
-                    <button className="btn hot" aria-label={`Add "${o.title}"`} onClick={() => void add(o.id)}>Add</button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <NextOptions card={card} stage />
         </>
       ) : (
         <p className="first-step drafting" role="status">
@@ -169,8 +141,9 @@ function NextOffer({ card, options }: { card: Card; options: NextOption[] | null
         </p>
       )}
       <div className="stage-foot">
+        <button className="btn onink" onClick={putOff}>Ask me next time</button>
         <button className="link onink" onClick={() => typeOwn(card.id)}>Type my own</button>
-        <button className="link onink" onClick={close}>Nothing more</button>
+        <button className="link onink" onClick={() => dismiss([card.id])}>Nothing more</button>
       </div>
     </section>
   );
@@ -181,10 +154,11 @@ function AddedNote() {
   const added = useApp((s) => s.added);
   const today = useApp((s) => s.today);
   const undo = useApp((s) => s.undoAdded);
+  const title = useApp((s) => s.cards.find((c) => c.id === s.added?.newId)?.title);
   if (!added) return null;
   return (
     <p className="added-note" role="status">
-      <span>Added for {whenLabel(added.when, today).replace(/^(Now|Today|Tomorrow)$/, (w) => w.toLowerCase())}: {added.title}</span>
+      <span>Added for {whenPhrase(added.when, today)}: {title ?? added.title}</span>
       <button className="link onink" onClick={undo}>Undo</button>
     </p>
   );
@@ -197,7 +171,6 @@ function AddedNote() {
  */
 function ContinueForm({ card }: { card: Card }) {
   const today = useApp((s) => s.today);
-  const roster = useApp((s) => s.settings.roster);
   const go = useApp((s) => s.continueCard);
   const cancel = useApp((s) => s.cancelContinue);
   const [title, setTitle] = useState('');
@@ -206,13 +179,8 @@ function ContinueForm({ card }: { card: Card }) {
   const tomorrow = addDays(today, 1);
   const picked = isDay(when) && when !== tomorrow;
 
-  const handOff: HandOff | undefined =
-    to === 'mine' ? undefined
-    : to === 'workAi' || to === 'personalAi' ? { target: to }
-    : { target: 'person', personId: to };
-
   const submit = () => {
-    if (title.trim()) void go(card.id, title, handOff, when);
+    if (title.trim()) void go(card.id, title, handOffFrom(to), when);
   };
 
   return (
@@ -242,15 +210,7 @@ function ContinueForm({ card }: { card: Card }) {
             icon={false}
           />
         </div>
-        <label className="next-to">
-          Hand this off
-          <select value={to} onChange={(e) => setTo(e.target.value)}>
-            <option value="mine">Mine</option>
-            {roster.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value="workAi">Work AI</option>
-            <option value="personalAi">Personal AI</option>
-          </select>
-        </label>
+        <HandOffSelect value={to} onChange={setTo} />
       </div>
       {isDay(when) && (
         <p className="stage-why">It leaves today's plan and comes back in the tray that morning, ready to add.</p>

@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import type { AppUser } from '../firebase';
 import type { Backend } from './storage';
 import { addDays, newId, today as todayNow } from '../lib/dates';
-import { aiName, archive, finish, followUpSubject, handoffAction, makeCard, moveTo, reopen, sleepUntil, successor, toBoard } from '../lib/cards';
+import { aiName, archive, finish, followUpSubject, handoffAction, makeCard, moveTo, reopen, sleepUntil, successor, toBoard, withoutNext } from '../lib/cards';
 import { fallbackStep, insertAt, syncSteps, toEnd } from '../lib/planSteps';
-import { checkInOption, isDay, type NextOption, type When } from '../lib/nextOptions';
+import { checkInOption, isDay, landsOn, type NextOption, type When } from '../lib/nextOptions';
 import { keepAsIs, rollover } from '../lib/rollover';
 import { pause, pausedClock, RITUAL_FLUSH_MS, tick, type RitualClock } from '../lib/ritualClock';
 import { cardHistory, keepRevision } from '../lib/history';
@@ -48,19 +48,12 @@ export interface HandOff {
   personId?: string;
 }
 
-/** Suggested next steps for a card he just finished; `options` is null while Claude works on them. */
-export interface Offer {
-  cardId: string;
-  options: NextOption[] | null;
-}
-
-/** What to undo after he adds a suggestion: the card it made, the finished card as it was, and the options. */
+/** What to undo after he adds a suggestion: the card it made, and the finished card as it was, with its options. */
 interface AddedNext {
   newId: string;
   title: string;
   when: When;
   old: Card;
-  options: NextOption[];
 }
 
 export type Screen = 'auto' | 'ritual' | 'settings' | 'archive' | 'upcoming';
@@ -86,7 +79,8 @@ interface State {
   timer: TimerState | null;
   peekId: string | null; // a step he clicked in the plan list to look at, instead of the current one
   continuing: string | null; // a finished card whose next step he is typing; the form holds the stage
-  offer: Offer | null; // suggested next steps after Done; they hold the stage until he picks or moves on
+  asking: string[]; // finished cards whose next steps Claude is thinking of
+  offering: string | null; // the finished card whose suggested next steps hold the stage (see `offerHeld`)
   added: AddedNext | null; // the suggestion he just added, for Undo
   drafting: string | null; // a card whose ready action (handoff draft or first step) Claude is writing
   tidying: string[]; // cards whose typed line Claude is splitting into a title and context
@@ -117,7 +111,6 @@ interface State {
   trayHandOff(id: string, target: Exclude<Target, 'none'>, personId?: string): void;
   trayFollowUpToday(id: string): void;
   trayFollowUpLater(id: string, date: Day, scheduled: boolean): void;
-  trayConvert(id: string, title: string): void;
 
   // Upcoming page: sleeping cards before their wake day
   upcomingMove(id: string, day: Day): void;
@@ -138,9 +131,11 @@ interface State {
 
   // what comes next after Done
   askNext(cardId: string): void;
-  closeOffer(): void;
-  setOptionDay(id: string, day: Day): void;
-  addOption(id: string): Promise<void>;
+  putOffNext(): void;
+  dismissNext(cardIds: string[]): void;
+  setOptionDay(cardId: string, id: string, day: Day): void;
+  rewordOption(cardId: string, id: string, title: string): void;
+  addOption(cardId: string, id: string): Promise<void>;
   undoAdded(): void;
   startContinue(cardId: string): void;
   cancelContinue(): void;
@@ -173,6 +168,18 @@ export const boardCards = (s: Pick<State, 'cards' | 'today'>): Card[] =>
 
 export const trayCards = (s: Pick<State, 'cards'>): Card[] =>
   s.cards.filter((c) => c.status === 'expiring').sort((a, b) => a.createdAt - b.createdAt);
+
+/** Finished cards from earlier boards still loaded: leftovers he marked done in the tray, and cards with suggestions to show. */
+export const finishedEarlier = (s: Pick<State, 'cards' | 'today'>): Card[] =>
+  s.cards.filter((c) => c.status === 'done' && c.boardDay < s.today);
+
+/** The ones whose unanswered suggestions the tray step shows today, newest first. */
+export const morningSets = (s: Pick<State, 'cards' | 'today'>): Card[] =>
+  finishedEarlier(s).filter((c) => c.next?.shownDay === s.today).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+
+/** The finished card whose suggestions hold the stage: Claude is thinking of them, or they wait for an answer. */
+export const offerHeld = (s: Pick<State, 'cards' | 'asking' | 'offering'>): Card | undefined =>
+  s.cards.find((c) => c.id === s.offering && (!!c.next || s.asking.includes(c.id)));
 
 /** Sleeping cards, soonest wake day first. */
 export const upcomingCards = (s: Pick<State, 'cards'>): Card[] =>
@@ -362,10 +369,11 @@ export const useApp = create<State>((set, get) => {
     const s = get();
     const now = Date.now();
     const when = opts.when ?? 'now';
+    cancelAsk(old.id);
     const sleeps = isDay(when) && when > s.today;
     const made = successor(old, s.today, title, { x: old.x, y: old.y, target: 'none', ...opts.card });
     const next = sleeps ? sleepUntil(made, when) : made;
-    putCards([finish(old, 'done', now, 'Done, continued with a next step'), next], opts.flash);
+    putCards([finish(withoutNext(old), 'done', now, 'Done, continued with a next step'), next], opts.flash);
     if (!sleeps) {
       const step: PlanStep = {
         cardId: next.id, group: 'momentum', actionType: 'timer', actionText: title,
@@ -377,7 +385,7 @@ export const useApp = create<State>((set, get) => {
       });
     }
     leaveStage(old.id);
-    set({ continuing: null, peekId: sleeps || when === 'later' ? null : next.id });
+    set({ continuing: null, offering: null, peekId: sleeps || when === 'later' ? null : next.id });
     return next;
   };
 
@@ -421,8 +429,8 @@ export const useApp = create<State>((set, get) => {
 
   /** Claude writes the ready action of a next step that shows today: a draft when handed off, else the first 5 minutes. */
   const writeReady = async (next: Card, handOff?: HandOff): Promise<void> => {
-    // A card saved for a later day gets its ready action from that day's plan.
-    if (next.status === 'sleeping') return;
+    // A card saved for a later day, or added before today's plan is built, gets its ready action from the plan.
+    if (next.status === 'sleeping' || !get().day.plan) return;
     // Without a key his own step stays a timer on the title; a handoff still reports the missing key.
     if (!handOff && !get().settings.apiKey.trim()) return;
     const person = get().settings.roster.find((p) => p.id === handOff?.personId);
@@ -436,6 +444,52 @@ export const useApp = create<State>((set, get) => {
     } finally {
       if (get().drafting === next.id) set({ drafting: null });
     }
+  };
+
+  /** The asks Claude has not answered, by finished card. An answer whose ask is no longer here is dropped. */
+  const asks = new Map<string, symbol>();
+
+  const cancelAsk = (cardId: string) => {
+    if (asks.delete(cardId)) set({ asking: get().asking.filter((id) => id !== cardId) });
+  };
+
+  /**
+   * Suggested next steps for a finished card, saved on it so they last until he answers. Asks Claude
+   * once: a card that has a set, or is waiting for one, keeps it. When nothing comes back, the stage moves on.
+   */
+  const requestNext = (cardId: string) => {
+    const done = card(cardId);
+    if (!done || done.next || asks.has(cardId)) return;
+    const { settings, today } = get();
+    const checkIn = checkInOption(done, today, settings.roster);
+    const fallback = checkIn ? [checkIn] : [];
+    const settle = (options: NextOption[]) => {
+      const c = card(cardId);
+      if (c?.status === 'done' && options.length) putCards([{ ...c, next: { options } }]);
+      else if (get().offering === cardId) set({ offering: null });
+    };
+    if (!settings.apiKey.trim()) return settle(fallback);
+
+    const ask = Symbol(cardId);
+    asks.set(cardId, ask);
+    set({ asking: [...get().asking, cardId] });
+    const ctx = buildCtx(get());
+    // A leftover finished in the tray is not on today's board, and Claude reads the card from the board.
+    if (!ctx.board.some((c) => c.id === cardId)) ctx.board = [...ctx.board, done];
+    void suggestNextSteps(ctx, done).catch((e) => {
+      console.warn('Could not suggest next steps.', e);
+      return fallback;
+    }).then((options) => {
+      if (asks.get(cardId) !== ask) return;
+      settle(options);
+      cancelAsk(cardId);
+    });
+  };
+
+  const patchOption = (cardId: string, id: string, patch: Partial<NextOption>) => {
+    const c = card(cardId);
+    if (!c?.next) return;
+    putCards([{ ...c, next: { ...c.next, options: c.next.options.map((o) => (o.id === id ? { ...o, ...patch } : o)) } }]);
   };
 
   const setTidyError = (cardId: string, message: string | null) => {
@@ -575,7 +629,8 @@ export const useApp = create<State>((set, get) => {
     timer: null,
     peekId: null,
     continuing: null,
-    offer: null,
+    asking: [],
+    offering: null,
     added: null,
     drafting: null,
     tidying: [],
@@ -594,12 +649,13 @@ export const useApp = create<State>((set, get) => {
         if (changed.length) await backend.saveCards(changed);
 
         // A morning that starts with leftovers and nothing written yet opens on the tray.
-        const hasTray = cards.some((c) => c.status === 'expiring');
+        asks.clear();
+        const hasTray = cards.some((c) => c.status === 'expiring') || morningSets({ cards, today }).length > 0;
         const ritualStep = !data.day.plan && hasTray && boardCards({ cards, today }).length === 0 ? 'tray' : data.day.ritualStep;
 
         set({
           phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
-          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, offer: null, added: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
+          day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, asking: [], offering: null, added: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
         });
         // Card history reads the ancestors; the ritual can start while they load.
         void loadAncestors().catch(() => {});
@@ -609,8 +665,8 @@ export const useApp = create<State>((set, get) => {
     },
 
     setScreen: (screen) => set({ screen }),
-    // Going to a step from the plan list leaves any suggestions behind.
-    setPeek: (peekId) => set({ peekId, offer: null }),
+    // Going to a step from the plan list puts any suggestions off until the next morning.
+    setPeek: (peekId) => set({ peekId, offering: null }),
     clearError: () => set({ error: null }),
 
     setRitualStep: (ritualStep) => putDay({ ritualStep }),
@@ -675,7 +731,9 @@ export const useApp = create<State>((set, get) => {
 
     trayFinish(id, status) {
       const c = card(id);
-      if (c) putCards([finish(c, status, Date.now())]);
+      if (!c) return;
+      putCards([finish(c, status, Date.now())]);
+      if (status === 'done') requestNext(id);
     },
 
     trayKeep(id, smallerTitle) {
@@ -716,16 +774,6 @@ export const useApp = create<State>((set, get) => {
       // to ask whether they responded. Otherwise it simply comes back on `date` as a reminder.
       const asleep = sleepUntil(c, scheduled ? addDays(date, 1) : date);
       putCards([keepRevision(c, { ...asleep, kind: scheduled ? 'responseCheck' : 'followup', note: followUpSubject(c) }, 'followUp', Date.now())]);
-    },
-
-    trayConvert(id, title) {
-      const c = card(id);
-      if (!c || !title.trim()) return;
-      // The old card is marked done and stays as history; the new task starts fresh on today's board and
-      // descends from it. Generation counts keep rewrites, so it carries over unchanged.
-      const next = successor(c, get().today, title);
-      putCards([finish(c, 'done', Date.now(), 'Done, turned into a new task'), next]);
-      void tidy(next);
     },
 
     upcomingMove(id, day) {
@@ -794,8 +842,9 @@ export const useApp = create<State>((set, get) => {
 
     reopenCard(cardId) {
       const c = card(cardId);
+      cancelAsk(cardId);
       if (c) putCards([reopen(c)]);
-      set({ peekId: cardId, offer: null, added: null });
+      set({ peekId: cardId, offering: null, added: null });
     },
 
     moveToDay(cardId, day) {
@@ -845,10 +894,15 @@ export const useApp = create<State>((set, get) => {
       // The form takes the stage, so a ready count for any step stops too.
       if (get().timer?.mode === 'ready') set({ timer: null });
       leaveStage(cardId);
-      set({ continuing: cardId, offer: null, added: null });
+      set({ continuing: cardId, offering: null, added: null });
     },
 
-    cancelContinue: () => set({ continuing: null }),
+    // "Nothing more" on the form answers the suggestions too.
+    cancelContinue() {
+      const { continuing } = get();
+      set({ continuing: null });
+      if (continuing) get().dismissNext([continuing]);
+    },
 
     async continueCard(cardId, line, handOff, when = 'now') {
       const old = card(cardId);
@@ -860,51 +914,46 @@ export const useApp = create<State>((set, get) => {
     },
 
     askNext(cardId) {
-      const done = card(cardId);
-      if (!done) return;
-      const { settings, today, timer } = get();
-      const checkIn = checkInOption(done, today, settings.roster);
-      const fallback = checkIn ? [checkIn] : [];
+      if (card(cardId)?.status !== 'done') return;
       // The options take the stage, so a ready count for any step stops too.
-      if (timer?.mode === 'ready') set({ timer: null });
-      set({ peekId: null, continuing: null, added: null });
-      if (!settings.apiKey.trim()) {
-        set({ offer: fallback.length ? { cardId, options: fallback } : null });
-        return;
-      }
-      const asked: Offer = { cardId, options: null };
-      set({ offer: asked });
-      void suggestNextSteps(buildCtx(get()), done).catch((e) => {
-        console.warn('Could not suggest next steps.', e);
-        return fallback;
-      }).then((options) => {
-        // He moved on or typed his own while Claude worked.
-        if (get().offer !== asked) return;
-        set({ offer: options.length ? { cardId, options } : null });
-      });
+      if (get().timer?.mode === 'ready') set({ timer: null });
+      set({ peekId: null, continuing: null, added: null, offering: cardId });
+      requestNext(cardId);
     },
 
-    closeOffer: () => set({ offer: null }),
+    putOffNext: () => set({ offering: null }),
 
-    setOptionDay(id, day) {
-      const { offer, today } = get();
-      if (!offer?.options || day < today) return;
-      set({ offer: { ...offer, options: offer.options.map((o) => (o.id === id ? { ...o, when: day === today ? 'later' : day } : o)) } });
+    dismissNext(cardIds) {
+      cardIds.forEach(cancelAsk);
+      putCards(cardIds.map(card).filter((c): c is Card => !!c?.next).map(withoutNext));
+      const { offering } = get();
+      if (offering && cardIds.includes(offering)) set({ offering: null });
     },
 
-    async addOption(id) {
-      const { offer } = get();
-      const option = offer?.options?.find((o) => o.id === id);
-      const old = offer && card(offer.cardId);
-      if (!offer?.options || !option || !old) return;
+    setOptionDay(cardId, id, day) {
+      if (day < get().today) return;
+      patchOption(cardId, id, { when: day === get().today ? 'later' : day });
+    },
+
+    rewordOption(cardId, id, title) {
+      if (title.trim()) patchOption(cardId, id, { title: title.trim(), reworded: true });
+    },
+
+    async addOption(cardId, id) {
+      const old = card(cardId);
+      const option = old?.next?.options.find((o) => o.id === id);
+      if (!old || !option) return;
+      const onStage = get().offering === cardId;
+      const when = landsOn(option.when, get().today, onStage);
       const handOff = option.target === 'none' ? undefined : { target: option.target, personId: option.personId };
       const next = continueFrom(old, option.title, {
-        when: option.when,
+        when,
         card: { ...handOffCard(handOff), ...(option.kind === 'followup' ? { kind: 'followup', note: followUpSubject(old) } : {}) },
       });
       if (!next) return;
-      set({ offer: null, added: { newId: next.id, title: next.title, when: option.when, old, options: offer.options } });
-      // Claude wrote the title, so it needs no tidying.
+      if (onStage) set({ added: { newId: next.id, title: next.title, when, old } });
+      // Claude wrote the title, so it needs no tidying unless he reworded it.
+      if (option.reworded) await tidy(next);
       await writeReady(next, handOff);
     },
 
@@ -914,7 +963,7 @@ export const useApp = create<State>((set, get) => {
       const made = card(added.newId);
       putCards([...(made ? [archive(made, 'Removed by undo')] : []), added.old]);
       set({
-        added: null, peekId: null, continuing: null, offer: { cardId: added.old.id, options: added.options },
+        added: null, peekId: null, continuing: null, offering: added.old.id,
         timer: timer?.mode === 'ready' || timer?.cardId === added.newId ? null : timer,
         drafting: drafting === added.newId ? null : drafting,
       });
@@ -922,7 +971,7 @@ export const useApp = create<State>((set, get) => {
 
     stepShown(cardId) {
       // The suggestions or the next step form hold the stage, and a draft or title in the making is not ready to act on.
-      if (get().offer || get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
+      if (offerHeld(get()) || get().continuing || get().drafting === cardId || get().tidying.includes(cardId)) return;
       if (get().skipReady === cardId) {
         set({ skipReady: null });
         return;
@@ -989,7 +1038,7 @@ export const useApp = create<State>((set, get) => {
       }
       for (const prev of snap.cards) if (!current.has(prev.id)) changed.push(prev);
       putCards(changed, true);
-      set({ undo: null, offer: null, added: null });
+      set({ undo: null, offering: null, added: null });
       putDay({ plan: snap.plan, chat: [...get().day.chat, { role: 'assistant', text: 'Undone. The board and plan are back to how they were before my last change.' }] });
       putSettings({ roster: snap.roster, learnings: snap.learnings });
     },

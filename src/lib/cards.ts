@@ -43,10 +43,13 @@ export const finish = (c: Card, status: 'done' | 'dropped', now: number, endedAs
   ...(endedAs ? { endedAs } : {}),
 });
 
-/** An active card again, on the board it was on. */
-export const reopen = (c: Card): Card => ({ ...c, status: 'active', completedAt: undefined });
+/** Without its suggested next steps: they are answered, or no longer apply. */
+export const withoutNext = ({ next: _answered, ...c }: Card): Card => c;
 
-export const archive = (c: Card, endedAs: string): Card => ({ ...c, status: 'archived', endedAs });
+/** An active card again, on the board it was on. */
+export const reopen = (c: Card): Card => ({ ...withoutNext(c), status: 'active', completedAt: undefined });
+
+export const archive = (c: Card, endedAs: string): Card => ({ ...withoutNext(c), status: 'archived', endedAs });
 
 /** The same card, active on `today`'s board, with its tray and wake stamps cleared. */
 export const toBoard = (c: Card, today: Day): Card => ({

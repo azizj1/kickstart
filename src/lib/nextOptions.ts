@@ -15,7 +15,15 @@ export interface NextOption {
   when: When;
   target: Target;
   personId?: string;
+  reworded?: boolean; // he changed the title, so a long one is tidied when added
 }
+
+/**
+ * When a saved suggestion would land if added now. A day that has passed reads as today, and in the
+ * tray, where no step holds the stage, so does "now".
+ */
+export const landsOn = (when: When, today: Day, onStage: boolean): When =>
+  when === 'now' ? (onStage ? 'now' : 'later') : isDay(when) && when <= today ? 'later' : when;
 
 /** A suggestion as Claude writes it, before anything in it is trusted. */
 export interface RawOption {

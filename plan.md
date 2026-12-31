@@ -18,7 +18,7 @@ It is NOT a long lived todo list. He has other apps for that. Cards are meant to
 
 ### 2.1 Morning ritual (four steps, then the plan)
 
-1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4). Skipped when the tray is empty.
+1. **Clear the Expiring tray.** Cards left over from the previous session (see section 4), then next steps he has not answered (section 4.4). Skipped when there is neither.
 2. **Dump.** Type one task at a time, with as much background as he likes, into a box that grows with the text (up to about 260px, then it scrolls). Enter makes a new line; Cmd+Enter (Ctrl+Enter off a Mac) or the Add button adds the card. The Add button is the way on a phone. Text still in the box when he leaves the step counts as a task, so nothing typed is lost.
    * **Tidying.** A line of 10 or more words, or one with parentheses or brackets, goes to Claude Haiku 5.5 (`tidyCard` in `src/ai/small.ts`, low effort, sent only about me, the roster, learnings, and the card's earlier titles and context when it has any, so "put it up" gets a title that names what "it" is). It returns a clear title starting with a verb, with no word limit (being easy to understand matters more than being short), and context written as plain sentences that make sense alone, combining facts from inside and outside the brackets: "Jordan Lee (swim coach)" becomes "Jordan Lee is the coach at the swim club." A shorter plain line is kept exactly as typed, with no call. A call that fails or runs past 12 seconds leaves the line as typed and says why under the card, with "Try again". The prompt has no word limit, since a number becomes the length to aim for; its examples vary in length instead. It leaves out the general product description, which made Claude draft messages in the context.
    * While Claude works, the card shows a spinner and "Claude is writing a short title and moving the details into context" in the dump list, "Claude is summarizing this card" on the matrix, and a disabled context field in the delegation step. The working state lives in memory only; a reload leaves the card as typed.
@@ -80,17 +80,17 @@ Additional plan behavior:
   * **It starts on its own.** Going to an open step (the next one coming up, or one picked from the plan list) counts down 10 seconds on the timer button ("5 minutes start in 8"), then starts the 5 minutes. Clicking the button during the count holds it off; the button then reads "Start 5 minutes" and starts at once. Going to another step during the count moves it there. A running 5 minutes is never interrupted by going to another step, and a finished or dropped step gets no count. The card counts as started only when the 5 minutes begin.
   * "Keep going": switches to counting up, no pressure.
   * "Stop here": the card is marked started, and Claude offers to shrink what remains (on tasks only he can do; on a handoff it just stops the clock).
-* **Coming change:** section 9 saves unanswered suggestions for the next morning, adds Reword, and brings suggestions to the tray. Until it is built, the rules below hold.
-* **What comes next after Done.** Finishing any step (Done, It's done, Already done) asks Claude what could come next, and the stage shows one to three suggestions, each with a title, a day, and Add. He picks one with a click on Add, and the plan goes on. The others are discarded.
+* **What comes next after Done.** Finishing any step (Done, It's done, Already done) asks Claude what could come next, and the stage shows one to three suggestions, each with a title, a day, and Add. He picks one with a click on Add, and the plan goes on. The suggestions for one finished task are a set: adding one dismisses the rest, since picking it says the others are not the best next step, and finishing it brings new ones.
   * **The day can be changed.** Each suggestion starts on the day Claude prefers. Clicking it opens the `DatePicker` (today or later). Picking a day changes only that suggestion and does not add it. "Now" goes right after the finished card, "Today" at the end of today's plan, and a later day sleeps until then.
-  * **Type my own** opens a form with an EMPTY field, When, and Hand this off. **Nothing more** moves on. Both work while Claude is still thinking. Going to a step in the plan list also leaves the suggestions behind.
+  * **Type my own** opens a form with an EMPTY field, When, and Hand this off. **Nothing more** dismisses the set for good. **Ask me next time** keeps it for the next morning (section 4.4) and brings up the next step. All three work while Claude is still thinking. Going to a step in the plan list, or closing the app, also leaves the set for the next morning.
+  * **Reword** opens a suggestion's title in a field, filled with the current text. On Add, a reworded title is tidied by the usual rule (10 or more words, or brackets, section 2.1). A title he did not reword is Claude's and is never tidied. A reworded check in stays a check in.
   * **Silence is normal.** Claude returns nothing when the task is simply finished, and the screen is skipped. Made up steps would turn the app into a long lived todo list.
   * **Done may cover only part of it.** Claude takes the title at its word, unless the card names something that could have stopped it (a daily limit, a retry, a reply to wait for). Then the first step checks whether it went through or tries again, and steps that need it to have worked are left out. Finishing the prep for a talk leads to the talk, never to what comes after it.
   * **No filler, and no private facts passed on.** No writing down what happened, saving a record, or rereading his own finished work. Never a step that shows reviews, ratings, or pay to a report or a coworker.
   * **A message to a person on the roster always gets a check in**, two working days later unless Claude picks another day. "Done" may mean the message was sent or that they answered, so Claude can offer a step for each. The check in is a card of kind `followup`, so the tray treats it like any follow up.
-  * **Timing.** One call, when he presses Done. Nothing is asked for ahead of time and nothing is saved. Claude gets 12 seconds. On a timeout, an error, or no API key the screen is skipped, except that a message to a person on the roster shows the check in the app writes itself. A refresh loses the suggestions; "Next step" on the done card asks again.
+  * **Timing.** One call, when he presses Done, and nothing is asked for ahead of time. The set is saved on the finished card until he answers it, so a refresh keeps it, and an answer that comes after he moved on is saved too. Closing the app before Claude answers loses it. Claude gets 12 seconds. On a timeout, an error, or no API key the screen is skipped, except that a message to a person on the roster shows the check in the app writes itself. "Next step" on a done card shows its saved set, and asks Claude only when there is none.
   * **Undo** shows after an Add until he starts or finishes something. It removes the new card and brings the suggestions back.
-  * Dropped cards, cards cleared from the tray, and cards finished through chat get no suggestions.
+  * Dropped cards and cards finished through chat get no suggestions. Leftovers marked done in the tray do (section 4.4).
 * **How a next step is made**, suggested or typed:
   * The new card descends from the finished one (`parentId`) and keeps its matrix position, context, and rewrite count. The finished card is recorded as "Done, continued with a next step" and shows in the new card's history. The bigger task itself is never stored.
   * A long typed next step is tidied like a long dump line (section 2.1), with a 12 second limit. While Claude works, the stage shows the title dimmed with "Claude is shortening this step into a title and context", and the 10 second count waits. The step text takes the short title. On failure or timeout the card keeps the line as typed and the stage says why. The ready action is written after tidying, from the short title.
@@ -129,7 +129,7 @@ Kickstart does not carry tasks forward on the board. Rules, evaluated every time
 1. Any card that entered the tray on a day before D is **archived** (soft delete, recoverable from the Archive page).
 2. Any unfinished card from a board before D is moved to the **Expiring tray** and stamped with D.
 3. Any sleeping card whose wake day is D or earlier is moved to the tray and stamped with D.
-4. Any finished card (done or dropped) from a board before D is archived, so the board starts clean.
+4. Any finished card (done or dropped) from a board before D is archived, so the board starts clean. A done card with an unanswered set of next steps stays for one open first (section 4.4).
 
 Every rule reads the state from before this open. The rules live in `rollover` in `src/lib/rollover.ts`.
 
@@ -139,11 +139,11 @@ Consequence: a card from day X, with the app untouched on X+1, lands in the tray
 
 | Card in the tray | Exits |
 | --- | --- |
-| His task | Done, Drop, Keep but smaller, Keep as is (only when written under 15 hours ago), Hand it off, Turn into a new task |
-| Delegated task (a person, Work AI, or Personal AI) | Done, Drop, Keep, Follow up, Turn into a new task |
+| His task | Done, Drop, Keep but smaller, Keep as is (only when written under 15 hours ago), Hand it off |
+| Delegated task (a person, Work AI, or Personal AI) | Done, Drop, Keep, Follow up |
 | Task saved for a later day (a next step with a date, or Do different day) | The exits of his task or a delegated task, with Keep as is reading "Add to today" and offered at any age |
-| Follow up that came due | It came back, done; Follow up; Turn into a new task |
-| "Did they respond?" check | They responded, done; Nudge again; Turn into a new task |
+| Follow up that came due | It came back, done; Follow up |
+| "Did they respond?" check | They responded, done; Nudge again |
 
 A card left in the tray archives on the next open. The table lives in `trayExits` in `src/lib/rollover.ts`.
 
@@ -155,7 +155,7 @@ A card left in the tray archives on the next open. The table lives in `trayExits
   * A later date: the app shows a hint to schedule a send later message to that person right now, for that date or the day before, with a drafted check in message ready to copy. Then:
     * "Scheduled it": the card sleeps and comes back in the tray **the day after the scheduled send date**, asking "Did they respond?".
     * "Just remind me": the card sleeps and comes back in the tray on the chosen date as a follow up.
-* **Turn into a new task**, for when the old card is finished and has left new work behind. The old text is shown above an EMPTY field where he types the new task. The new card goes on today's board as a plain task, unplaced and with delegation unanswered, so it runs through the matrix and delegation steps. A long line is tidied like a dump line (section 2.1). The old card is marked done, recorded as "Done, turned into a new task", with its text and delegation details intact. The new card descends from it (`parentId`) and carries its rewrite count unchanged. A next step after Done (section 2.3) is the same move on the same day.
+* **Done** (or "It came back, done", or "They responded, done"). The card is finished and Claude suggests next steps inside it (section 4.4). "Type my own" there covers a leftover that has turned into new work; it replaced "Turn into a new task".
 
 ### 4.2 Sleeping cards and the Upcoming page
 
@@ -173,11 +173,20 @@ Sleeping cards are the only future dated items in the app: follow ups, next step
 
 **Card history:** every earlier version of a card's text stays recoverable, so a detail written on the first version (a phone number, a name) survives a smaller rewrite.
 
-* A tray action that makes a new card (keep smaller, hand off, follow up, turn into a new task) retires the old card and points the new one at it with `parentId`. The archived ancestors of the live cards are loaded when the app opens.
+* A tray action that makes a new card (keep smaller, hand off, follow up) retires the old card and points the new one at it with `parentId`. The archived ancestors of the live cards are loaded when the app opens.
 * An edit in place (retitling a card in the dump list, the chat agent shrinking or rewording a card, or Claude tidying a long dump line) records the replaced text on the card itself in `revisions`.
 * `cardHistory` in `src/lib/history.ts` merges both into one list, newest first: the text, when it was current, what happened to it, and where an ancestor stood (for example "handed to Work AI"). A version whose words the next version still carries is left out.
 * A card with earlier versions shows a quiet "History" control in the tray, the focus view, the plan list, the Upcoming page, and the Archive page. Opening it lists the earlier text, selectable for copying.
 * Claude sees up to three earlier titles per card in its context.
+
+### 4.4 Next steps in the tray step
+
+* **On a leftover marked done**, the suggestions open inside the same card. While Claude thinks, the card says so and he can keep clearing the others; several cards can wait at once. Then the card says what was added.
+* **"Next steps from what you finished"** sits below the leftovers: every set from an earlier day he never answered, under the finished task and its day, newest first, with no limit. "Dismiss all" clears them.
+* **Every set shows on the next open, whatever its dates.** He never acknowledged the suggestion, so he never agreed to its date. "Now" and a day that has passed read as Today; a later day keeps its date.
+* **One morning only.** A set he leaves is gone on the next day he opens the app. Days the app is not opened never cost a set. A set from a leftover finished in the tray and left unanswered shows once more, on the next open. The rule lives in `rollover`.
+* **Add** on Today puts the card on today's board; on a later day it sleeps and shows on Upcoming. The card keeps the finished card's matrix position and is his own unless the suggestion hands it to someone. Its ready action comes from the plan, or is written right away when today's plan already exists.
+* The answers are the same as on the stage (section 2.3), without "Ask me next time" and without Undo: a card added by mistake can be removed in the next ritual step.
 
 ## 5. Memory and settings
 
@@ -252,6 +261,8 @@ users/{uid}/cards/{cardId}       one document per card
   revisions: [{ title, note, at, reason }]   text replaced by an edit in place, oldest first;
                       at is when it was replaced, reason is edit | chat | followUp | tidy
   startedAt, completedAt
+  next: { options, shownDay }   on a done card: suggested next steps he has not answered;
+                      shownDay is the day the tray step showed them
   endedAs             what became of it, shown on the Archive page
 
 users/{uid}/days/{YYYY-MM-DD}    one document per day
@@ -283,6 +294,7 @@ src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, suggest next steps, draft a handoff or a check in message, consolidate memory
+src/components/NextStep.tsx  suggestions with Reword, day and Add; what comes next for a finished card in the tray
 src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive, DatePicker
 src/components/*.browser.test.tsx  layout tests in headless Chromium (Vitest browser mode): long card titles stay inside the dock and the field
 firestore.rules           security rules
@@ -317,48 +329,3 @@ Details are in README.md.
 * A Cloud Function proxy for the API key: rejected; it needs the paid plan and the app stops being static.
 * Next.js on AWS Amplify: rejected as unnecessary for a static app.
 * Phone tuned layout: deferred.
-
-## 9. Decided, not built yet: next steps in the morning
-
-Decided with Nanya on 2026-12-31. When it is built, move these rules into sections 2.1, 2.3, 4, 4.1, 6.1 and 6.2 and delete this section.
-
-**Goal:** a suggestion he never answered comes back the next time he opens the app, and a leftover task he marks done in the tray gets suggestions too. Each finished task leads to ONE best next step.
-
-### 9.1 Answering a set of suggestions
-
-The suggestions for one finished task are a set. These rules hold on the stage and in the tray.
-
-* **Add** takes one suggestion and dismisses the rest of the set. Picking one says the others are not the best next step, and finishing it brings new suggestions.
-* **Nothing more** dismisses the set for good.
-* **Reword** opens the title in a field, filled with the current text. The new wording is saved on the suggestion. On Add, a reworded title is tidied by the usual rule (10 or more words, or brackets, section 2.1). A title he did not reword is Claude's and is never tidied. A reworded check in stays a check in.
-* **Type my own** and changing the day work as they do now.
-* **Ask me next time** (new, stage only) keeps the set for the next morning and brings up the next step in the plan. It works while Claude is still thinking.
-* A set also stays unanswered when he goes to another step, or closes the app with the options showing. If Claude answers after he moved on, the answer is saved. If he closes the app before Claude answers, there is nothing to save.
-
-### 9.2 The tray step
-
-"Clear the tray" has two parts, leftovers first. It shows when either part has something, and its count covers both.
-
-**Left over from last time.** Pressing Done (or "It came back, done", or "They responded, done") asks Claude for next steps and shows them inside the same card. While Claude thinks, the card says so and he can keep clearing the others. When there is nothing to suggest, the card just says it is done. Dropped cards get none.
-
-**Next steps from what you finished.** Every unanswered set from an earlier day, grouped under the finished task and the day it was finished, newest first. All of them show, with no limit. "Dismiss all" clears the list.
-
-* **Every set shows on the next open, whatever its dates.** He never acknowledged the suggestion, so he never agreed to its date either. "Now" reads as Today, and so does a day that has passed. A later day keeps its date.
-* **Add** on Today puts the card on today's board. On a later day it sleeps until then and shows on Upcoming.
-* **One morning only.** A set he leaves is gone on the next day he opens the app. Days the app is not opened never cost a set, as with the tray.
-* A set from a leftover finished in the tray and left unanswered shows once more, on the next open.
-* A card added here keeps the finished card's matrix position and is his own unless the suggestion hands it to someone. He can change both in the later ritual steps. Its ready action comes from the plan, or is written right away when today's plan already exists.
-
-**"Turn into a new task" is removed.** Done followed by "Type my own" does the same job.
-
-### 9.3 How it fits the code
-
-* The finished card gains `next?: { options: NextOption[]; shownDay?: Day }`, so a set survives a refresh and shows on both laptops. It is removed once the set is answered.
-* `rollover` keeps a finished card that has an unanswered set: with no `shownDay` it is stamped with D and stays loaded; with a `shownDay` before D it is archived without its set. As with the other rules, each card is judged on its state before this open.
-* Still one Claude call per Done, and none in the morning. "Next step" on a done card shows its saved set when there is one, and asks Claude only when there is not.
-* The offer is keyed by card instead of a single one on the stage, since several tray cards can be waiting on Claude at once.
-* `trayFinish` with done asks for suggestions. `trayConvert`, `ConvertForm`, and the `convert` exit are removed. Old cards keep "Done, turned into a new task" in their history.
-
-### 9.4 Tests
-
-Add clears the rest of the set; Nothing more clears it; an unanswered set shows on the next open after skipped days and is gone on the open after that; a late answer is saved; past days read as Today and later days keep their date; Done in the tray asks and two cards can wait at once; a long reworded title is tidied and an unchanged one is not; "Next step" reuses a saved set; the tray step shows with only suggestions.

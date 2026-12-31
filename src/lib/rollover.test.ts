@@ -256,7 +256,7 @@ describe('the ways out of the tray', () => {
     const exits = labels(mine, 48 * HOUR);
 
     // then keep as is is missing
-    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Hand it off', 'Turn into a new task']);
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Hand it off']);
   });
 
   it('offers his own task written last night keep as is too', () => {
@@ -267,7 +267,7 @@ describe('the ways out of the tray', () => {
     const exits = labels(mine, 10 * HOUR);
 
     // then keep as is sits after the smaller rewrite
-    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Keep as is', 'Hand it off', 'Turn into a new task']);
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Keep as is', 'Hand it off']);
   });
 
   it('offers a delegated task keep and follow up instead of a rewrite or handoff', () => {
@@ -278,7 +278,7 @@ describe('the ways out of the tray', () => {
     const exits = labels(delegated, 48 * HOUR);
 
     // then it can be kept unchanged and followed up
-    expect(exits).toEqual(['Done', 'Drop', 'Keep', 'Follow up', 'Turn into a new task']);
+    expect(exits).toEqual(['Done', 'Drop', 'Keep', 'Follow up']);
   });
 
   it('offers a woken next step of his own Add to today at any age', () => {
@@ -289,7 +289,7 @@ describe('the ways out of the tray', () => {
     const exits = labels(woken, 48 * HOUR);
 
     // then it can be added to today as is
-    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Add to today', 'Hand it off', 'Turn into a new task']);
+    expect(exits).toEqual(['Done', 'Drop', 'Keep, but smaller', 'Add to today', 'Hand it off']);
   });
 
   it('offers a woken next step handed to a person Add to today and follow up', () => {
@@ -300,10 +300,10 @@ describe('the ways out of the tray', () => {
     const exits = labels(woken, 48 * HOUR);
 
     // then it can be added to today as is or followed up
-    expect(exits).toEqual(['Done', 'Drop', 'Add to today', 'Follow up', 'Turn into a new task']);
+    expect(exits).toEqual(['Done', 'Drop', 'Add to today', 'Follow up']);
   });
 
-  it('offers a due follow up done, follow up again, or a new task', () => {
+  it('offers a due follow up done or follow up again', () => {
     // given a follow up that came due, written an hour ago
     const followUp = card({ kind: 'followup', status: 'expiring', createdAt: 0, wakeDay: '2026-11-14', target: 'person' });
 
@@ -311,7 +311,7 @@ describe('the ways out of the tray', () => {
     const exits = labels(followUp, 1 * HOUR);
 
     // then there is no drop and no keep
-    expect(exits).toEqual(['It came back, done', 'Follow up', 'Turn into a new task']);
+    expect(exits).toEqual(['It came back, done', 'Follow up']);
   });
 
   it('asks whether they responded on a response check', () => {
@@ -322,6 +322,31 @@ describe('the ways out of the tray', () => {
     const exits = labels(check, 48 * HOUR);
 
     // then done reads as a reply and following up reads as a nudge
-    expect(exits).toEqual(['They responded, done', 'Nudge again', 'Turn into a new task']);
+    expect(exits).toEqual(['They responded, done', 'Nudge again']);
+  });
+});
+
+describe('finished cards with suggested next steps', () => {
+  const options = [{ id: 'o', title: 'Send it', kind: 'task' as const, when: 'later' as const, target: 'none' as const }];
+  const done = (over: Partial<Card>) => card({ status: 'done', boardDay: '2026-11-12', ...over });
+
+  it('stay for the next open, however many days later, stamped with that day', () => {
+    expect(rollover([done({ next: { options } })], '2026-11-16')).toMatchObject([{ status: 'done', next: { options, shownDay: '2026-11-16' } }]);
+  });
+
+  it('are left alone when the app opens again on the same day', () => {
+    expect(rollover([done({ next: { options, shownDay: '2026-11-16' } })], '2026-11-16')).toEqual([]);
+  });
+
+  it('are archived without the set on a later day', () => {
+    const [c] = rollover([done({ next: { options, shownDay: '2026-11-16' }, endedAs: undefined })], '2026-11-17');
+    expect(c).toMatchObject({ status: 'archived', endedAs: 'Done' });
+    expect(c.next).toBeUndefined();
+  });
+
+  it('get their extra open on the next day when they were finished in the tray', () => {
+    const c = done({ next: { options }, expiringSince: '2026-11-16' });
+    expect(rollover([c], '2026-11-16')).toEqual([]);
+    expect(rollover([c], '2026-11-18')).toMatchObject([{ next: { shownDay: '2026-11-18' } }]);
   });
 });

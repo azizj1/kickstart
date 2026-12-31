@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { boardCards, buildCtx, trayCards, useApp } from '../store/app';
+import { boardCards, buildCtx, finishedEarlier, morningSets, trayCards, useApp } from '../store/app';
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { CopyButton, PersonPicker, TARGETS } from './common';
 import { followUpSubject, targetName } from '../lib/cards';
 import { CardHistory } from './History';
-import { addDays, shortDay } from '../lib/dates';
+import { NextInTray } from './NextStep';
+import { addDays, prettyDay, shortDay, toDay } from '../lib/dates';
 import { formatDuration, RITUAL_BUDGET_MS, RITUAL_TICK_MS } from '../lib/ritualClock';
 import { isDelegated, isScheduledStep, trayExits, type TrayExit } from '../lib/rollover';
 import { draftCheckIn, shrinkCard } from '../ai/small';
@@ -31,8 +32,10 @@ export function Ritual() {
 
   const board = useMemo(() => boardCards({ cards, today }), [cards, today]);
   const tray = useMemo(() => trayCards({ cards }), [cards]);
+  const finished = useMemo(() => finishedEarlier({ cards, today }), [cards, today]);
+  const waiting = tray.length + finished.filter((c) => c.next).length;
   const open = board.filter((c) => c.status === 'active');
-  const steps = tray.length ? STEPS : STEPS.filter((s) => s.id !== 'tray');
+  const steps = tray.length || finished.length ? STEPS : STEPS.filter((s) => s.id !== 'tray');
   const idx = Math.max(0, steps.findIndex((s) => s.id === step));
   const current = steps[idx].id;
 
@@ -53,7 +56,7 @@ export function Ritual() {
             <button onClick={() => setStep(s.id)}>
               <span className="n">{i + 1}</span>
               {s.label}
-              {s.id === 'tray' && <span className="count">{tray.length}</span>}
+              {s.id === 'tray' && waiting > 0 && <span className="count">{waiting}</span>}
             </button>
           </li>
         ))}
@@ -62,7 +65,7 @@ export function Ritual() {
       </div>
 
       <section className="ritual-body">
-        {current === 'tray' && <TrayStep tray={tray} />}
+        {current === 'tray' && <TrayStep tray={tray} finished={finished} />}
         {current === 'dump' && <DumpStep board={board} />}
         {current === 'matrix' && <MatrixStep board={board} />}
         {current === 'delegate' && <DelegateStep board={board} />}
@@ -74,7 +77,7 @@ export function Ritual() {
         {hasPlan && <button className="btn" onClick={() => setScreen('auto')}>Back to the plan</button>}
         {current !== 'delegate' ? (
           <button className="btn primary" onClick={() => setStep(steps[idx + 1].id)}>
-            {current === 'tray' && tray.length ? 'Leave the rest to expire' : 'Next'}
+            {current === 'tray' && waiting ? 'Leave the rest to expire' : 'Next'}
           </button>
         ) : (
           <>
@@ -330,20 +333,52 @@ function DelegateRow({ card, onHover }: { card: Card; onHover: (id: string | nul
 
 /* ---------- Step: clear the tray ---------- */
 
-function TrayStep({ tray }: { tray: Card[] }) {
+function TrayStep({ tray, finished }: { tray: Card[]; finished: Card[] }) {
+  const today = useApp((s) => s.today);
+  const dismiss = useApp((s) => s.dismissNext);
+  // Finished leftovers stay in their place, so their next steps open where he pressed Done.
+  const leftovers = [...tray, ...finished.filter((c) => c.expiringSince === today)].sort((a, b) => a.createdAt - b.createdAt);
+  // The sets that were waiting when the step opened. An answered one stays, to say what came of it.
+  const [setIds] = useState(() => morningSets(useApp.getState()).map((c) => c.id));
+  const sets = setIds.map((id) => finished.find((c) => c.id === id)).filter((c): c is Card => !!c);
+  const waiting = sets.filter((c) => c.next).map((c) => c.id);
   return (
     <div className="tray">
-      <h1>Left over from last time</h1>
-      <p className="lede">
-        Anything you leave here is archived the next day you open Kickstart. To keep a task that is yours, rewrite it smaller, or turn it into a new task.
-      </p>
-      {tray.length === 0 && <p className="empty">The tray is clear. On to today.</p>}
-      {tray.map((c) => <TrayCard key={c.id} card={c} />)}
+      {(leftovers.length > 0 || sets.length === 0) && (
+        <>
+          <h1>Left over from last time</h1>
+          <p className="lede">
+            Anything you leave here is archived the next day you open Kickstart. To keep a task that is yours, rewrite it smaller.
+          </p>
+          {tray.length === 0 && !finished.some((c) => c.next) && <p className="empty">The tray is clear. On to today.</p>}
+          {leftovers.map((c) => c.status === 'done' ? <FinishedCard key={c.id} card={c} /> : <TrayCard key={c.id} card={c} />)}
+        </>
+      )}
+      {sets.length > 0 && (
+        <>
+          <h1 className={leftovers.length ? 'tray-second' : undefined}>Next steps from what you finished</h1>
+          <p className="lede">These show once. Any you leave are gone the next day you open Kickstart.</p>
+          {sets.map((c) => <FinishedCard key={c.id} card={c} />)}
+          {waiting.length > 1 && <div className="row"><button className="link" onClick={() => dismiss(waiting)}>Dismiss all</button></div>}
+        </>
+      )}
     </div>
   );
 }
 
-type TrayForm = 'keepSmaller' | 'handOff' | 'convert';
+/** A finished card in the tray step, with what could come next. */
+function FinishedCard({ card }: { card: Card }) {
+  const today = useApp((s) => s.today);
+  const on = card.completedAt ? toDay(new Date(card.completedAt)) : today;
+  return (
+    <div className="tcard finished">
+      <p className="tcard-kicker">Done: {followUpSubject(card)}{on < today && `. Finished ${prettyDay(on)}`}</p>
+      <NextInTray card={card} />
+    </div>
+  );
+}
+
+type TrayForm = 'keepSmaller' | 'handOff';
 
 /** A card left over from an earlier day, with the exits `trayExits` gives it. */
 function TrayCard({ card }: { card: Card }) {
@@ -384,7 +419,6 @@ function TrayCard({ card }: { card: Card }) {
       )}
       {form === 'keepSmaller' && <KeepSmallerForm card={card} onCancel={close} />}
       {form === 'handOff' && <HandOffForm card={card} onCancel={close} />}
-      {form === 'convert' && <ConvertForm card={card} onCancel={close} />}
     </div>
   );
 }
@@ -439,23 +473,6 @@ function HandOffForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
         <button className="btn primary" disabled={target === 'person' && !personId} onClick={() => handOff(card.id, target, personId)}>Move to today</button>
         <button className="link" onClick={onCancel}>Cancel</button>
       </div>
-    </div>
-  );
-}
-
-/** The old card is marked done and a new task that descends from it goes on today's board. */
-function ConvertForm({ card, onCancel }: { card: Card; onCancel: () => void }) {
-  const convert = useApp((s) => s.trayConvert);
-  const [title, setTitle] = useState('');
-  return (
-    <div className="tcard-form">
-      <label htmlFor={'nt' + card.id}>What do you need to do now?</label>
-      <input id={'nt' + card.id} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && convert(card.id, title)} />
-      <div className="row">
-        <button className="btn primary" disabled={!title.trim()} onClick={() => convert(card.id, title)}>Add to today</button>
-        <button className="link" onClick={onCancel}>Cancel</button>
-      </div>
-      <p className="hint">This one is marked done and stays in the new task's history.</p>
     </div>
   );
 }

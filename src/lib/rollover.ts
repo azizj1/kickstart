@@ -1,5 +1,5 @@
 import type { Card, Day } from '../types';
-import { toBoard } from './cards';
+import { archive, toBoard } from './cards';
 
 /**
  * The Expiring tray rules (plan.md section 4). Runs every time the app opens on local day D.
@@ -8,7 +8,8 @@ import { toBoard } from './cards';
  *  2. An active card from a board before D enters the tray, stamped with D.
  *  3. A sleeping card whose wake day is D or earlier enters the tray, stamped with D.
  *  Finished cards (done, dropped) from earlier boards are archived so the board starts clean,
- *  keeping any `endedAs` already recorded on them.
+ *  keeping any `endedAs` already recorded on them. One with suggested next steps he has not answered
+ *  stays for one open, stamped with D, so the tray step can show them.
  *
  * Each card is judged on the state it had BEFORE this open, so a card can never enter the tray
  * and be archived in the same open. That is what makes skipped days safe: a card always gets
@@ -35,8 +36,11 @@ export function rollover(cards: Card[], d: Day): Card[] {
 
     if (c.status === 'active') {
       changed.push({ ...c, status: 'expiring', expiringSince: d });
+    } else if (c.status === 'done' && c.next && (!c.next.shownDay || c.next.shownDay >= d)) {
+      // One finished in today's tray shows there already; its extra open is the next day's.
+      if (!c.next.shownDay && c.expiringSince !== d) changed.push({ ...c, next: { ...c.next, shownDay: d } });
     } else if (c.status === 'done' || c.status === 'dropped') {
-      changed.push({ ...c, status: 'archived', endedAs: c.endedAs ?? (c.status === 'done' ? 'Done' : 'Dropped') });
+      changed.push(archive(c, c.endedAs ?? (c.status === 'done' ? 'Done' : 'Dropped')));
     }
   }
   return changed;
@@ -81,15 +85,15 @@ export function keepAsIs(card: Card, today: Day, now: number): Card | null {
   return toBoard(card, today);
 }
 
-export type TrayExit = 'done' | 'drop' | 'keepSmaller' | 'keepAsIs' | 'handOff' | 'followUp' | 'convert';
+export type TrayExit = 'done' | 'drop' | 'keepSmaller' | 'keepAsIs' | 'handOff' | 'followUp';
 
 /**
  * The ways out of the tray for a card, in the order they show (plan.md section 4.1).
  *
- *   his task         done, drop, keep smaller, keep as is (under 15 hours), hand off, new task
- *   delegated task   done, drop, keep, follow up, new task
+ *   his task         done, drop, keep smaller, keep as is (under 15 hours), hand off
+ *   delegated task   done, drop, keep, follow up
  *   scheduled step   as above for its owner, with keep as is labelled "Add to today" at any age
- *   follow up        it came back (done), follow up again, new task
+ *   follow up        it came back (done), follow up again
  */
 export function trayExits(card: Card, now: number): { exit: TrayExit; label: string }[] {
   const followUp = card.kind !== 'task';
@@ -102,7 +106,6 @@ export function trayExits(card: Card, now: number): { exit: TrayExit; label: str
     ['keepAsIs', isScheduledStep(card) ? 'Add to today' : delegated ? 'Keep' : 'Keep as is', !followUp && canKeepAsIs(card, now)],
     ['handOff', 'Hand it off', !followUp && !delegated],
     ['followUp', check ? 'Nudge again' : 'Follow up', followUp || delegated],
-    ['convert', 'Turn into a new task', true],
   ];
   return exits.filter(([, , shown]) => shown).map(([exit, label]) => ({ exit, label }));
 }
