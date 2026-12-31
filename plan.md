@@ -80,6 +80,7 @@ Additional plan behavior:
   * **It starts on its own.** Going to an open step (the next one coming up, or one picked from the plan list) counts down 10 seconds on the timer button ("5 minutes start in 8"), then starts the 5 minutes. Clicking the button during the count holds it off; the button then reads "Start 5 minutes" and starts at once. Going to another step during the count moves it there. A running 5 minutes is never interrupted by going to another step, and a finished or dropped step gets no count. The card counts as started only when the 5 minutes begin.
   * "Keep going": switches to counting up, no pressure.
   * "Stop here": the card is marked started, and Claude offers to shrink what remains (on tasks only he can do; on a handoff it just stops the clock).
+* **Coming change:** section 9 saves unanswered suggestions for the next morning, adds Reword, and brings suggestions to the tray. Until it is built, the rules below hold.
 * **What comes next after Done.** Finishing any step (Done, It's done, Already done) asks Claude what could come next, and the stage shows one to three suggestions, each with a title, a day, and Add. He picks one with a click on Add, and the plan goes on. The others are discarded.
   * **The day can be changed.** Each suggestion starts on the day Claude prefers. Clicking it opens the `DatePicker` (today or later). Picking a day changes only that suggestion and does not add it. "Now" goes right after the finished card, "Today" at the end of today's plan, and a later day sleeps until then.
   * **Type my own** opens a form with an EMPTY field, When, and Hand this off. **Nothing more** moves on. Both work while Claude is still thinking. Going to a step in the plan list also leaves the suggestions behind.
@@ -316,3 +317,48 @@ Details are in README.md.
 * A Cloud Function proxy for the API key: rejected; it needs the paid plan and the app stops being static.
 * Next.js on AWS Amplify: rejected as unnecessary for a static app.
 * Phone tuned layout: deferred.
+
+## 9. Decided, not built yet: next steps in the morning
+
+Decided with Nanya on 2026-12-31. When it is built, move these rules into sections 2.1, 2.3, 4, 4.1, 6.1 and 6.2 and delete this section.
+
+**Goal:** a suggestion he never answered comes back the next time he opens the app, and a leftover task he marks done in the tray gets suggestions too. Each finished task leads to ONE best next step.
+
+### 9.1 Answering a set of suggestions
+
+The suggestions for one finished task are a set. These rules hold on the stage and in the tray.
+
+* **Add** takes one suggestion and dismisses the rest of the set. Picking one says the others are not the best next step, and finishing it brings new suggestions.
+* **Nothing more** dismisses the set for good.
+* **Reword** opens the title in a field, filled with the current text. The new wording is saved on the suggestion. On Add, a reworded title is tidied by the usual rule (10 or more words, or brackets, section 2.1). A title he did not reword is Claude's and is never tidied. A reworded check in stays a check in.
+* **Type my own** and changing the day work as they do now.
+* **Ask me next time** (new, stage only) keeps the set for the next morning and brings up the next step in the plan. It works while Claude is still thinking.
+* A set also stays unanswered when he goes to another step, or closes the app with the options showing. If Claude answers after he moved on, the answer is saved. If he closes the app before Claude answers, there is nothing to save.
+
+### 9.2 The tray step
+
+"Clear the tray" has two parts, leftovers first. It shows when either part has something, and its count covers both.
+
+**Left over from last time.** Pressing Done (or "It came back, done", or "They responded, done") asks Claude for next steps and shows them inside the same card. While Claude thinks, the card says so and he can keep clearing the others. When there is nothing to suggest, the card just says it is done. Dropped cards get none.
+
+**Next steps from what you finished.** Every unanswered set from an earlier day, grouped under the finished task and the day it was finished, newest first. All of them show, with no limit. "Dismiss all" clears the list.
+
+* **Every set shows on the next open, whatever its dates.** He never acknowledged the suggestion, so he never agreed to its date either. "Now" reads as Today, and so does a day that has passed. A later day keeps its date.
+* **Add** on Today puts the card on today's board. On a later day it sleeps until then and shows on Upcoming.
+* **One morning only.** A set he leaves is gone on the next day he opens the app. Days the app is not opened never cost a set, as with the tray.
+* A set from a leftover finished in the tray and left unanswered shows once more, on the next open.
+* A card added here keeps the finished card's matrix position and is his own unless the suggestion hands it to someone. He can change both in the later ritual steps. Its ready action comes from the plan, or is written right away when today's plan already exists.
+
+**"Turn into a new task" is removed.** Done followed by "Type my own" does the same job.
+
+### 9.3 How it fits the code
+
+* The finished card gains `next?: { options: NextOption[]; shownDay?: Day }`, so a set survives a refresh and shows on both laptops. It is removed once the set is answered.
+* `rollover` keeps a finished card that has an unanswered set: with no `shownDay` it is stamped with D and stays loaded; with a `shownDay` before D it is archived without its set. As with the other rules, each card is judged on its state before this open.
+* Still one Claude call per Done, and none in the morning. "Next step" on a done card shows its saved set when there is one, and asks Claude only when there is not.
+* The offer is keyed by card instead of a single one on the stage, since several tray cards can be waiting on Claude at once.
+* `trayFinish` with done asks for suggestions. `trayConvert`, `ConvertForm`, and the `convert` exit are removed. Old cards keep "Done, turned into a new task" in their history.
+
+### 9.4 Tests
+
+Add clears the rest of the set; Nothing more clears it; an unanswered set shows on the next open after skipped days and is gone on the open after that; a late answer is saved; past days read as Today and later days keep their date; Done in the tray asks and two cards can wait at once; a long reworded title is tidied and an unchanged one is not; "Next step" reuses a saved set; the tray step shows with only suggestions.
