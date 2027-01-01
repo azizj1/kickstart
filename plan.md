@@ -76,7 +76,7 @@ Additional plan behavior:
 * The full list, the matrix, and the chat are in side panels, one click away.
 * **Any step can be opened from the plan list.** Clicking a step shows its action on the stage (including finished and dropped steps, read only, with reopen), with a link back to the current step. Acting on an opened step is allowed: it is how he works out of order.
 * While Claude builds the plan, a full screen loading indicator is shown.
-* **Reframe tip.** One tip a day floats in the bottom right corner while the hard start is on the stage (the first step on a day without a hard start). It uses the task itself to make him want to start.
+* **Reframe tip.** One tip a day floats in the bottom right corner, in the same dark ink as the stage so it is hard to miss, while the hard start is on the stage (the first step on a day without a hard start). It uses the task itself to make him want to start.
   * Four kinds: "Get to" (the task is a privilege), "Which would you regret?" (the worst case of doing it beside the worst case of not doing it), "A CEO for the day", and "You, a year from now". The last two are questions only, so he comes up with the answer and owns it.
   * The app picks the kind at random, never the one he got last (`lastTip` in settings). Claude writes the text in the plan call, so there is no extra call. The prompt and its good and bad examples live in `src/ai/tip.ts`; only the chosen kind is sent.
   * Every tip is about him: what he gains, how he will be seen, and what he could lose in trust, money, or things he loves. Fears are said plainly, but only ones that could really happen. The CEO questions push toward high agency.
