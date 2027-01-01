@@ -15,7 +15,7 @@ import { pickTipKind, tipStep, writeTips } from '../ai/tip';
 import { runChatTurn } from '../ai/chat';
 import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, suggestNextSteps, tidyCard } from '../ai/small';
 import {
-  emptyDay, emptySettings,
+  emptyDay, emptySettings, offeredModel,
   type ActionType, type Card, type ChatMessage, type ChatRef, type Confidence, type Day, type DayDoc, type Person,
   type Plan, type PlanStep, type RitualStep, type Settings, type StepGroup, type Target, type Verdict,
 } from '../types';
@@ -672,7 +672,7 @@ export const useApp = create<State>((set, get) => {
         const ritualStep = !data.day.plan && hasTray && boardCards({ cards, today }).length === 0 ? 'tray' : data.day.ritualStep;
 
         set({
-          phase: 'ready', settings: data.settings, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
+          phase: 'ready', settings: { ...data.settings, model: offeredModel(data.settings.model) }, cards, ancestors: rolled.filter((c) => c.status === 'archived'),
           day: { ...data.day, ritualStep }, ritualClock: pausedClock(data.day.ritualActiveMs ?? 0), undo: null, timer: null, peekId: null, continuing: null, asking: [], offering: null, added: null, drafting: null, tidying: [], tidyErrors: {}, skipReady: null,
         });
         // Card history reads the ancestors; the ritual can start while they load.

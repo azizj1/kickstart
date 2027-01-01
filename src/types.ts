@@ -150,12 +150,15 @@ export interface DayDoc {
   ritualActiveMs?: number; // ritual time with the page open and visible, saved every so often while the clock runs
 }
 
-export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_MODEL = 'claude-opus-5-6';
 export const MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (default)' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 (default)' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fastest)' },
 ];
+
+/** The saved model, or the default when the menu no longer offers it. */
+export const offeredModel = (id: string): string => (MODELS.some((m) => m.id === id) ? id : DEFAULT_MODEL);
 
 export const emptySettings = (): Settings => ({
   apiKey: '',

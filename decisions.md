@@ -51,3 +51,4 @@ One row per decision, in the order they were made. The plan.md section named in 
 | 45 | Tips center on him | A tip says what he gains, how he will be seen, and what he could lose, with the fear named plainly. The CEO tip pushes toward high agency. Decided 2026-12-31. | 2.3 |
 | 46 | Tips get their own call | Moved out of the plan prompt, which is back to what it was. Sharing it did not change plans in a test on 11 of his real days, but it added about 3 seconds and tied every tip edit to the plan. Decided 2026-12-31. | 2.3 |
 | 47 | Four tips and an arrow | Claude writes all four kinds for the one card, and an arrow flips through them. Checked on 12 of his real tasks: each kind makes a different point. Replaces "one tip a day". Decided 2026-12-31. | 2.3 |
+| 48 | Model | Opus 5.6 is the default, and the menu offers the 5.6 models instead of 5.5 (Haiku has no 5.6). An account with a saved model that is gone from the menu moves to the default. Decided 2026-12-31. | 6 |

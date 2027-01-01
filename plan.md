@@ -234,7 +234,7 @@ The **Archive** is its own page in the top navigation, not part of settings: eve
 | Security | Firestore rules lock every document to the signed in user's own uid | Single user app |
 | LLM | Claude only, called directly from the browser | Quality matters |
 | API key | Nanya's own Claude API key, stored in his Firestore user document, entered once in settings | No server to hold a secret |
-| Default model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), changeable in settings | |
+| Default model | Claude Opus 5.6 (`claude-opus-5-6`), changeable in settings to Sonnet 5.6 or Haiku 5.5. A saved model that the menu no longer offers becomes the default | On 6 of his real days it wrote the most specific plans and tips, at about the same speed as Sonnet, for about 9 cents a plan instead of 5 |
 | Tidy model | Claude Haiku 5.5 (`claude-haiku-5-5`), fixed | Runs once per long dump line, so it is the cheap one; splitting a line is easy work |
 | Structured answers | A single tool offered with automatic tool choice, plus an instruction to call it and one retry | Forced tool choice (`tool` or `any`) is rejected by the current models with a 400 error |
 | Screens | Laptop first; usable on a phone but not tuned for it | |
