@@ -627,7 +627,11 @@ main { flex: 1; padding: 32px 28px; min-height: 0; }
   .who { margin-left: auto; }
   .focus, .delegate, .matrix-wrap.with-dock { grid-template-columns: 1fr; }
   .side, .delegate-board { position: static; max-height: none; }
-  .tip-pop { position: static; width: auto; }
+  .tip-pop { left: 12px; right: 12px; bottom: 12px; width: auto; max-width: 480px; margin-inline: auto; max-height: 50vh; overflow-y: auto; padding: 16px 18px 10px; }
+  .tip-pop p { font-size: 1rem; }
+  /* Room to scroll the end of the page clear of the tip, which also steps aside while he types. */
+  .focus:has(.tip-pop) { padding-bottom: 50vh; }
+  .focus:has(input:focus, textarea:focus) .tip-pop { display: none; }
   .delegate-board { display: none; }
   .dock { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .matrix { aspect-ratio: 1; max-height: none; }

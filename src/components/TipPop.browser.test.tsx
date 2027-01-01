@@ -61,6 +61,27 @@ describe('the tip in the corner', () => {
     expect(useApp.getState().day.plan!.tips!.dismissed).toBe(true);
   });
 
+  it('floats over the page on a phone, stays put on scroll, and steps aside while he types', async () => {
+    await page.viewport(390, 760);
+    await start();
+    const { container } = await render(<Focus />);
+    const tip = container.querySelector('.tip-pop')!;
+    await Promise.all(tip.getAnimations().map((a) => a.finished));
+    const fromBottom = () => window.innerHeight - tip.getBoundingClientRect().bottom;
+    expect(getComputedStyle(tip).position).toBe('fixed');
+    expect(fromBottom()).toBeCloseTo(12, 0);
+    expect(tip.getBoundingClientRect().left).toBeCloseTo(12, 0);
+
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    expect(window.scrollY).toBeGreaterThan(0);
+    expect(fromBottom()).toBeCloseTo(12, 0);
+    // The end of the page clears the tip.
+    expect(container.querySelector('.side')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(tip.getBoundingClientRect().top);
+
+    container.querySelector<HTMLInputElement>('.quick-add input')!.focus();
+    expect(getComputedStyle(tip).display).toBe('none');
+  });
+
   it('flips to the next tip and back around, with the arrow staying put', async () => {
     await page.viewport(1280, 800);
     await start();
