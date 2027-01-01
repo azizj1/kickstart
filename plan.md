@@ -120,7 +120,7 @@ Additional plan behavior:
 * Changes apply immediately. Affected items flash so he sees what moved. There is a one step undo.
 * **Claude never sends anything anywhere.** Messages and prompts are always copied and pasted by Nanya.
 * **Pointing at a card.** Highlighting text on a card (its title, the reason, or the action text in the focus view; any step can be opened there from the plan list) brings up a small box beside the selection with a one line input. The box appears without taking focus, so the highlighted text can still be copied. Sending opens the chat tab and attaches a reference to the message: the card, the field, and the exact highlighted text. The transcript shows the quote above the message. Claude gets the reference with that turn and with every replay of it, and edits only the highlighted part when asked for a change.
-* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite count and earlier text, and the memory page.
+* Context given to the agent: today's board, the plan, the Expiring tray, each card's rewrite count and earlier text, and the memory page. It is given once per message; after each edit the tool result carries the new board and plan.
 * The conversation resets each day along with the board.
 
 ## 3. Work versus personal
@@ -301,7 +301,7 @@ src/ai/client.ts          Claude client (browser, user's key)
 src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
 src/ai/tip.ts             the reframe tips: their own call, prompt, and examples, and which one comes first (unit tested)
-src/ai/chat.ts            chat agent with board editing tools
+src/ai/chat.ts            chat agent with board editing tools; its system prompt is fixed for the whole turn, and tool results carry the edited board (unit tested)
 src/ai/small.ts           shrink a card, suggest next steps, draft a handoff or a check in message, consolidate memory
 src/components/NextStep.tsx  suggestions with Reword, day and Add; what comes next for a finished card in the tray
 src/components/           SignIn, Ritual steps, Matrix, Focus view, Timer, side panel, Chat, Settings, Upcoming, Archive, DatePicker

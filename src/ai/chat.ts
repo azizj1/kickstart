@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { claude } from './client';
-import { describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
+import { describeBoard, describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
 import { withReference } from '../lib/chatRef';
 import type { ChatMessage, ChatRef } from '../types';
 
@@ -16,7 +16,7 @@ When a card is added after the plan exists, slot it in where the ordering rule p
 
 When you change a card's target, also update its step so the ready action matches the new target.
 
-A user message may open with a card_reference block: the user highlighted that exact text on that card before writing. Treat the message as being about that card and act on it by its card id. When they ask for a change, change only the highlighted part and keep the rest of that field word for word. A reference on an earlier turn shows the text as it was then; the current state below is what counts.
+A user message may open with a card_reference block: the user highlighted that exact text on that card before writing. Treat the message as being about that card and act on it by its card id. When they ask for a change, change only the highlighted part and keep the rest of that field word for word. A reference on an earlier turn shows the text as it was then; the current state is what counts. The state below is from the start of this turn; after you use tools, their result carries the newer board and plan, which replace it.
 
 Keep replies short. Plain text, no markdown headings.
 
@@ -117,6 +117,9 @@ export async function runChatTurn(turn: ChatTurn): Promise<string> {
   const settings = turn.ctx().settings;
   const client = claude(settings);
   const messages = chatMessages(turn.history, turn.userText, turn.ref);
+  // Claude's thinking is tied to everything sent before it, so within a turn the request may only grow.
+  // Rebuilding this prompt after a tool call makes the API reject the next round.
+  const system = `${SYSTEM}\n\n# Current state\n${describeContext(turn.ctx())}`;
 
   let text = '';
   for (let round = 0; round < 8; round++) {
@@ -124,7 +127,7 @@ export async function runChatTurn(turn: ChatTurn): Promise<string> {
     const stream = client.messages.stream({
       model: settings.model,
       max_tokens: 4000,
-      system: `${SYSTEM}\n\n# Current state\n${describeContext(turn.ctx())}`,
+      system,
       messages,
       tools: CHAT_TOOLS,
     });
@@ -148,6 +151,9 @@ export async function runChatTurn(turn: ChatTurn): Promise<string> {
         results.push({ type: 'tool_result', tool_use_id: call.id, content: e instanceof Error ? e.message : 'failed', is_error: true });
       }
     }
+    // The edited board goes in the last tool result, since the system prompt still shows the old one.
+    const last = results[results.length - 1];
+    last.content = `${last.content}\n\n# State after these calls\n${describeBoard(turn.ctx())}`;
     messages.push({ role: 'assistant', content: msg.content as Anthropic.Messages.ContentBlockParam[] }, { role: 'user', content: results });
   }
   return text;

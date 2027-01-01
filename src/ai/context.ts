@@ -48,7 +48,14 @@ export function describeContext(ctx: Ctx): string {
   out.push('', '## Their Personal AI (they paste prompts into it)', s.personalAiNotes.trim() || '(no notes yet)');
   out.push('', '## What you have learned in earlier sessions');
   out.push(s.learnings.length ? s.learnings.map((l) => `- (${l.date}) ${l.text}`).join('\n') : '(nothing yet)');
-  out.push('', "## Today's board");
+  out.push('', describeBoard(ctx));
+  return out.join('\n');
+}
+
+/** The part of the context that edits change: today's cards, the tray, and the plan. */
+export function describeBoard(ctx: Ctx): string {
+  const s = ctx.settings;
+  const out: string[] = ["## Today's board"];
   out.push(ctx.board.length ? ctx.board.map((c) => describeCard(c, s, ctx.lineage)).join('\n') : '(empty)');
   if (ctx.tray.length) {
     out.push('', '## Expiring tray (left over from an earlier day; archived unless the user acts today)');
