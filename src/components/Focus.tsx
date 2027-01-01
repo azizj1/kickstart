@@ -3,6 +3,7 @@ import { boardCards, currentStep, offerHeld, stepOpen, timerRunning, useApp } fr
 import { Matrix } from './Matrix';
 import { DatePicker } from './DatePicker';
 import { AskPopover } from './AskPopover';
+import { TipPop } from './TipPop';
 import { CopyButton, copyText } from './common';
 import { CardHistory } from './History';
 import { fmt, timerValue, useNow } from './Timer';
@@ -32,6 +33,7 @@ export function Focus() {
   return (
     <div className="focus">
       <Stage />
+      <TipPop hidden={tab === 'chat'} />
       <aside className="side">
         <div className="side-tabs" role="tablist">
           {(['plan', 'board', 'chat'] as const).map((t) => (

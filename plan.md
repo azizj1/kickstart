@@ -76,6 +76,11 @@ Additional plan behavior:
 * The full list, the matrix, and the chat are in side panels, one click away.
 * **Any step can be opened from the plan list.** Clicking a step shows its action on the stage (including finished and dropped steps, read only, with reopen), with a link back to the current step. Acting on an opened step is allowed: it is how he works out of order.
 * While Claude builds the plan, a full screen loading indicator is shown.
+* **Reframe tip.** One tip a day floats in the bottom right corner while the hard start is on the stage (the first step on a day without a hard start). It uses the task itself to make him want to start.
+  * Four kinds: "Get to" (the task is a privilege), "Which would you regret?" (the worst case of doing it beside the worst case of not doing it), "A CEO for the day", and "You, a year from now". The last two are questions only, so he comes up with the answer and owns it.
+  * The app picks the kind at random, never the one he got last (`lastTip` in settings). Claude writes the text in the plan call, so there is no extra call. The prompt and its good and bad examples live in `src/ai/tip.ts`; only the chosen kind is sent.
+  * Claude uses only facts from the card and his notes. For a card about health, a death, or a crisis it writes nothing, and no tip shows.
+  * The x dismisses it until the plan is built again. It hides while the Chat tab is open, so it never covers the chat box. On a narrow screen it sits under the stage instead of floating.
 * **Timer.** Available on EVERY step, including handoffs (talking to an AI, sending or scheduling a message, and waiting on a response are actions too). On a handoff the clock runs in a compact strip above the draft so the copy buttons stay in reach. 5 minutes by default, counting down in the focus view AND in the browser tab title. At zero: a soft chime and two choices.
   * **It starts on its own.** Going to an open step (the next one coming up, or one picked from the plan list) counts down 10 seconds on the timer button ("5 minutes start in 8"), then starts the 5 minutes. Clicking the button during the count holds it off; the button then reads "Start 5 minutes" and starts at once. Going to another step during the count moves it there. A running 5 minutes is never interrupted by going to another step, and a finished or dropped step gets no count. The card counts as started only when the 5 minutes begin.
   * "Keep going": switches to counting up, no pressure.
@@ -241,6 +246,7 @@ users/{uid}                      settings and memory (one document)
   aboutMe, workAiNotes, personalAiNotes
   roster: [{ id, name, role, channel }]
   learnings: [{ id, date, text }]
+  lastTip             the kind of tip he got last
 
 users/{uid}/cards/{cardId}       one document per card
   title
@@ -267,7 +273,7 @@ users/{uid}/cards/{cardId}       one document per card
 
 users/{uid}/days/{YYYY-MM-DD}    one document per day
   ritualStep
-  plan: { summary, steps[], challenges[], generatedAt }
+  plan: { summary, steps[], challenges[], generatedAt, tip: { kind, cardId, text, dismissed } }
   chat: [{ role, text, edits, ref }]
     ref: { cardId, title, field, quote }   card text highlighted for a user message
   firstStartAt
@@ -292,6 +298,7 @@ src/store/app.ts          app state and all actions (zustand)
 src/ai/client.ts          Claude client (browser, user's key)
 src/ai/context.ts         builds the context block sent with every call
 src/ai/plan.ts            plan generation (rule C)
+src/ai/tip.ts             the daily reframe tip: picking a kind, its prompt and examples, checking the answer (unit tested)
 src/ai/chat.ts            chat agent with board editing tools
 src/ai/small.ts           shrink a card, suggest next steps, draft a handoff or a check in message, consolidate memory
 src/components/NextStep.tsx  suggestions with Reword, day and Add; what comes next for a finished card in the tray

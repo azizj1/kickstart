@@ -11,6 +11,7 @@ import { cardHistory, keepRevision } from '../lib/history';
 import { explain, MissingKeyError } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
+import { pickTipKind } from '../ai/tip';
 import { runChatTurn } from '../ai/chat';
 import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, suggestNextSteps, tidyCard } from '../ai/small';
 import {
@@ -127,6 +128,7 @@ interface State {
   editStepText(cardId: string, text: string): void;
   acceptChallenge(cardId: string): void;
   dismissChallenge(cardId: string): void;
+  dismissTip(): void;
   addCardToPlan(title: string): Promise<void>;
 
   // what comes next after Done
@@ -805,9 +807,10 @@ export const useApp = create<State>((set, get) => {
       if (s.planning) return;
       set({ planning: true, error: null });
       try {
-        const result = await generatePlan(buildCtx(s));
+        const result = await generatePlan(buildCtx(s), pickTipKind(s.settings.lastTip), s.user?.name?.trim().split(/\s+/)[0]);
         addPeople(result.newPeople);
         addLearnings(result.learnings);
+        if (result.plan.tip) putSettings({ lastTip: result.plan.tip.kind });
         const now = Date.now();
         const ritualClock = pause(get().ritualClock, now);
         const ended = clockRunning() ? { ritualEndedAt: now, ritualActiveMs: ritualClock.activeMs } : {};
@@ -819,6 +822,10 @@ export const useApp = create<State>((set, get) => {
       } finally {
         set({ planning: false });
       }
+    },
+
+    dismissTip() {
+      putPlan((p) => (p.tip ? { ...p, tip: { ...p.tip, dismissed: true } } : p));
     },
 
     finishStep(cardId, status) {
