@@ -26,7 +26,13 @@ const start = async () => {
         plan: {
           summary: 'One hard thing, then an easy one.', challenges: [], generatedAt: 0,
           steps: [step('a', 'hard_start'), step('b', 'momentum')],
-          tip: { kind: 'getTo', cardId: 'a', text: "It's not that you _have_ to automate the alerts. You _get_ to build a system that trades the way you would. Most people never trade at all, let alone write down their rules, let alone teach a machine to follow them." },
+          tips: {
+            cardId: 'a',
+            items: [
+              { kind: 'getTo', text: "It's not that you _have_ to automate the alerts. You _get_ to build a system that trades the way you would. Most people never trade at all, let alone write down their rules, let alone teach a machine to follow them." },
+              { kind: 'regret', text: 'Worst case if you do this: you lose an afternoon. Which one could you live with?' },
+            ],
+          },
         },
       },
     }),
@@ -50,9 +56,27 @@ describe('the tip in the corner', () => {
     expect([...tip.querySelectorAll('em')].map((e) => e.textContent)).toEqual(['have', 'get']);
     expect(tip.textContent).not.toContain('_');
 
-    await page.getByRole('button', { name: 'Dismiss tip' }).click();
+    await page.getByRole('button', { name: 'Dismiss tips' }).click();
     expect(container.querySelector('.tip-pop')).toBeNull();
-    expect(useApp.getState().day.plan!.tip!.dismissed).toBe(true);
+    expect(useApp.getState().day.plan!.tips!.dismissed).toBe(true);
+  });
+
+  it('flips to the next tip and back around, with the arrow staying put', async () => {
+    await page.viewport(1280, 800);
+    await start();
+    const { container } = await render(<Focus />);
+    const tip = container.querySelector('.tip-pop')!;
+    await Promise.all(tip.getAnimations().map((a) => a.finished));
+    const next = page.getByRole('button', { name: 'Next tip' });
+    const top = next.element().getBoundingClientRect().top;
+
+    await next.click();
+    expect(tip.textContent).toContain('Worst case if you do this');
+    expect(tip.textContent).toContain('2 of 2');
+    expect(next.element().getBoundingClientRect().top).toBeCloseTo(top, 0);
+
+    await next.click();
+    expect(tip.textContent).toContain('1 of 2');
   });
 
   it('shows only beside its own card, and not over the chat', async () => {

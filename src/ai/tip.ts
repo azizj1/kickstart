@@ -1,4 +1,7 @@
-import type { Plan, Tip, TipKind } from '../types';
+import type Anthropic from '@anthropic-ai/sdk';
+import { structured } from './client';
+import { describeContext, type Ctx } from './context';
+import type { Card, PlanStep, TipKind, Tips } from '../types';
 
 /** What the small heading on the tip says. */
 export const TIP_NAME: Record<TipKind, string> = {
@@ -10,7 +13,7 @@ export const TIP_NAME: Record<TipKind, string> = {
 
 export const TIP_KINDS = Object.keys(TIP_NAME) as TipKind[];
 
-/** A random kind of tip, never the one he got last. The app picks, since Claude would keep choosing favorites. */
+/** The kind shown first: random, but never the one that came first last time. */
 export function pickTipKind(last?: TipKind, random: () => number = Math.random): TipKind {
   const pool = TIP_KINDS.filter((k) => k !== last);
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
@@ -91,30 +94,54 @@ const RULES = `Rules for every tip:
 - Put _underscores_ around a word only when it needs stress. Use no other formatting.
 - The examples show the shape. Do not reuse their sentences when the task is different.
 - Keep the user at the center: what they gain, what they could lose, how they will be seen.
-- Booking a checkup or other routine care is fine. But if the card is about an illness someone already has, a death, or a crisis, leave tip_text empty.`;
+- Booking a checkup or other routine care is fine. But if the card is about an illness someone already has, a death, or a crisis, leave every field empty.`;
 
-/** The part of the plan prompt that asks for today's tip. Only the chosen kind is described, so the others cannot leak in. */
-export function tipPrompt(kind: TipKind, name?: string): string {
-  const guide = name
+/** The whole prompt. Without a name, the year from now tip speaks to "you". */
+export function tipPrompt(name?: string): string {
+  const guide = (kind: TipKind) => name
     ? GUIDE[kind].replaceAll('NAME', name)
     : GUIDE[kind].replaceAll('What would NAME a year from now want you to do?', 'What would you, a year from now, want you to do today?')
       .replaceAll('NAME', 'the user');
-  return `Tip: also write one short tip that makes the user want to start the hard_start card. If there is no hard_start card, write it for the first step in your plan. Put it in tip_text, and that card's id in tip_card_id.
+  return `Kickstart is a daily tool for starting tasks the user has been avoiding. They are about to start the one task on the board. Write four short tips that make them want to start it, one of each kind below. They see one at a time and can flip to the next.
 
-Today's tip is "${TIP_NAME[kind]}".
+${TIP_KINDS.map((k) => `## ${k}: "${TIP_NAME[k]}"\n${guide(k)}`).join('\n\n')}
 
-${guide}
-
-${RULES}`;
+## Rules
+${RULES}
+- Each of the four must make a different point about the task. If two lean on the same fact or the same fear, change one.`;
 }
 
-/**
- * The tip as Claude returned it, or undefined when it is empty or about the wrong card: it belongs to
- * the hard start, or to the first step on a day without one.
- */
-export function readTip(raw: { tip_card_id?: unknown; tip_text?: unknown }, kind: TipKind, steps: Plan['steps']): Tip | undefined {
-  const text = typeof raw.tip_text === 'string' ? raw.tip_text.trim() : '';
-  const step = steps.find((s) => s.group === 'hard_start') ?? steps[0];
-  if (!text || !step || raw.tip_card_id !== step.cardId) return undefined;
-  return { kind, cardId: step.cardId, text };
+const TOOL: Anthropic.Messages.Tool = {
+  name: 'submit_tips',
+  description: 'Submit the four tips, each as plain text with no heading.',
+  input_schema: {
+    type: 'object',
+    properties: Object.fromEntries(TIP_KINDS.map((k) => [k, { type: 'string', description: `The "${TIP_NAME[k]}" tip.` }])),
+    required: TIP_KINDS,
+  },
+};
+
+/** The step the tips are about: the hard start, or the first step on a day without one. */
+export const tipStep = (steps: PlanStep[]): PlanStep | undefined => steps.find((s) => s.group === 'hard_start') ?? steps[0];
+
+/** The tips Claude wrote, starting with `first` and then in the usual order. Undefined when it wrote none. */
+export function readTips(raw: Partial<Record<TipKind, unknown>>, cardId: string, first: TipKind): Tips | undefined {
+  const at = TIP_KINDS.indexOf(first);
+  const items = [...TIP_KINDS.slice(at), ...TIP_KINDS.slice(0, at)].flatMap((kind) => {
+    const text = raw[kind];
+    return typeof text === 'string' && text.trim() ? [{ kind, text: text.trim() }] : [];
+  });
+  return items.length ? { cardId, items } : undefined;
+}
+
+/** Writes the tips for one card. Its own call, so a change to a tip can never change the plan. */
+export async function writeTips(ctx: Ctx, card: Card, first: TipKind, name?: string): Promise<Tips | undefined> {
+  const raw = await structured<Partial<Record<TipKind, unknown>>>(ctx.settings, {
+    system: tipPrompt(name),
+    user: describeContext({ ...ctx, board: [card], tray: [], plan: null }),
+    tool: TOOL,
+    maxTokens: 3000,
+    effort: 'low', // about 5 seconds instead of 13, and the tips read as well
+  });
+  return readTips(raw, card.id, first);
 }

@@ -1,9 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { structured } from './client';
 import { describeContext, MEMORY_RULES, PRODUCT, type Ctx } from './context';
-import { readTip, tipPrompt } from './tip';
 import { fallbackStep } from '../lib/planSteps';
-import type { ActionType, Challenge, Plan, PlanStep, StepGroup, TipKind, Verdict } from '../types';
+import type { ActionType, Challenge, Plan, PlanStep, StepGroup, Verdict } from '../types';
 
 const SYSTEM = `${PRODUCT}
 
@@ -66,9 +65,6 @@ const TOOL: Anthropic.Messages.Tool = {
           required: ['card_id', 'suggestion', 'proposed_target', 'draft'],
         },
       },
-      // Two plain fields: as a nested object, Claude sometimes sent the tip back as broken JSON text.
-      tip_card_id: { type: 'string', description: "The card today's tip is about: the hard_start card, or the first step when there is none." },
-      tip_text: { type: 'string', description: "Today's tip, with no heading." },
       learnings: { type: 'array', items: { type: 'string' }, description: 'New durable learnings for memory. Usually empty.' },
       new_people: {
         type: 'array',
@@ -79,7 +75,7 @@ const TOOL: Anthropic.Messages.Tool = {
         },
       },
     },
-    required: ['summary', 'steps', 'challenges', 'tip_card_id', 'tip_text', 'learnings'],
+    required: ['summary', 'steps', 'challenges', 'learnings'],
   },
 };
 
@@ -87,8 +83,6 @@ interface RawPlan {
   summary: string;
   steps: { card_id: string; group: StepGroup; action_type: ActionType; action_text: string; recipient?: string; why: string; verdict?: Verdict }[];
   challenges: { card_id: string; suggestion: string; proposed_target: Challenge['proposedTarget']; person_name?: string; draft: string }[];
-  tip_card_id?: string;
-  tip_text?: string;
   learnings?: string[];
   new_people?: { name: string; role?: string; channel?: 'chat' | 'email' }[];
 }
@@ -99,9 +93,9 @@ export interface PlanResult {
   newPeople: { name: string; role: string; channel: 'chat' | 'email' }[];
 }
 
-export async function generatePlan(ctx: Ctx, tipKind: TipKind, name?: string): Promise<PlanResult> {
+export async function generatePlan(ctx: Ctx): Promise<PlanResult> {
   const raw = await structured<RawPlan>(ctx.settings, {
-    system: `${SYSTEM}\n\n${tipPrompt(tipKind, name)}`,
+    system: SYSTEM,
     user: describeContext({ ...ctx, plan: null }),
     tool: TOOL,
     maxTokens: 8000,
@@ -130,11 +124,8 @@ export async function generatePlan(ctx: Ctx, tipKind: TipKind, name?: string): P
     .slice(0, 2)
     .map((c) => ({ cardId: c.card_id, suggestion: c.suggestion, proposedTarget: c.proposed_target, personName: c.person_name, draft: c.draft }));
 
-  const tip = readTip(raw, tipKind, steps);
-
   return {
-    // Firestore rejects undefined, so a missing tip leaves no field.
-    plan: { summary: raw.summary ?? '', steps, challenges, generatedAt: Date.now(), ...(tip && { tip }) },
+    plan: { summary: raw.summary ?? '', steps, challenges, generatedAt: Date.now() },
     learnings: (raw.learnings ?? []).filter((t) => t.trim()),
     newPeople: (raw.new_people ?? []).filter((p) => p.name?.trim()).map((p) => ({ name: p.name.trim(), role: p.role ?? '', channel: p.channel ?? 'chat' })),
   };

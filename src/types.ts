@@ -77,7 +77,7 @@ export interface Settings {
   personalAiNotes: string;
   roster: Person[];
   learnings: Learning[];
-  lastTip?: TipKind; // the kind of tip he got last, so the next plan picks another
+  lastTip?: TipKind; // the kind of tip that came first last time, so the next plan starts with another
 }
 
 export type StepGroup = 'handoff' | 'hard_start' | 'momentum' | 'low_importance';
@@ -105,11 +105,10 @@ export interface Challenge {
 
 export type TipKind = 'getTo' | 'regret' | 'ceo' | 'yearAhead';
 
-/** One nudge a day, written about the card it sits beside. */
-export interface Tip {
-  kind: TipKind;
+/** The day's tips, all about one card. He sees the first and can flip through the rest. */
+export interface Tips {
   cardId: string;
-  text: string;
+  items: { kind: TipKind; text: string }[];
   dismissed?: boolean;
 }
 
@@ -118,7 +117,7 @@ export interface Plan {
   steps: PlanStep[];
   challenges: Challenge[];
   generatedAt: number;
-  tip?: Tip;
+  tips?: Tips; // arrive a few seconds after the plan
 }
 
 export type CardField = 'title' | 'action' | 'why';

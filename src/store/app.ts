@@ -11,7 +11,7 @@ import { cardHistory, keepRevision } from '../lib/history';
 import { explain, MissingKeyError } from '../ai/client';
 import type { Ctx } from '../ai/context';
 import { generatePlan } from '../ai/plan';
-import { pickTipKind } from '../ai/tip';
+import { pickTipKind, tipStep, writeTips } from '../ai/tip';
 import { runChatTurn } from '../ai/chat';
 import { consolidateLearnings, draftReadyAction, LEARNING_CAP, needsTidy, suggestNextSteps, tidyCard } from '../ai/small';
 import {
@@ -128,7 +128,7 @@ interface State {
   editStepText(cardId: string, text: string): void;
   acceptChallenge(cardId: string): void;
   dismissChallenge(cardId: string): void;
-  dismissTip(): void;
+  dismissTips(): void;
   addCardToPlan(title: string): Promise<void>;
 
   // what comes next after Done
@@ -286,6 +286,22 @@ export const useApp = create<State>((set, get) => {
     const plan = get().day.plan;
     const next = plan && fn(plan);
     if (next && next !== plan) putDay({ plan: next });
+  };
+
+  /** Writes the tips for a new plan in the background. They are a bonus: a failure shows nothing. */
+  const addTips = async (plan: Plan) => {
+    const s = get();
+    const c = card(tipStep(plan.steps)?.cardId ?? '');
+    if (!c) return;
+    try {
+      const tips = await writeTips(buildCtx(s), c, pickTipKind(s.settings.lastTip), s.user?.name?.trim().split(/\s+/)[0]);
+      // A plan built again in the meantime gets tips of its own.
+      if (!tips || get().day.plan?.generatedAt !== plan.generatedAt) return;
+      putPlan((p) => ({ ...p, tips }));
+      putSettings({ lastTip: tips.items[0].kind });
+    } catch (e) {
+      console.error('Could not write the tips.', e);
+    }
   };
 
   /** The card is off the stage: its clock stops and the stage goes back to the current step. */
@@ -807,16 +823,16 @@ export const useApp = create<State>((set, get) => {
       if (s.planning) return;
       set({ planning: true, error: null });
       try {
-        const result = await generatePlan(buildCtx(s), pickTipKind(s.settings.lastTip), s.user?.name?.trim().split(/\s+/)[0]);
+        const result = await generatePlan(buildCtx(s));
         addPeople(result.newPeople);
         addLearnings(result.learnings);
-        if (result.plan.tip) putSettings({ lastTip: result.plan.tip.kind });
         const now = Date.now();
         const ritualClock = pause(get().ritualClock, now);
         const ended = clockRunning() ? { ritualEndedAt: now, ritualActiveMs: ritualClock.activeMs } : {};
         set({ ritualClock });
         putDay({ plan: result.plan, chat: [], ...ended });
         set({ screen: 'auto', undo: null, peekId: null, added: null });
+        void addTips(result.plan);
       } catch (e) {
         set({ error: explain(e) });
       } finally {
@@ -824,8 +840,8 @@ export const useApp = create<State>((set, get) => {
       }
     },
 
-    dismissTip() {
-      putPlan((p) => (p.tip ? { ...p, tip: { ...p.tip, dismissed: true } } : p));
+    dismissTips() {
+      putPlan((p) => (p.tips ? { ...p, tips: { ...p.tips, dismissed: true } } : p));
     },
 
     finishStep(cardId, status) {
