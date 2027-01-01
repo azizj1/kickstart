@@ -37,16 +37,16 @@ describe('reading the tip Claude wrote', () => {
   const steps = [step('a', 'handoff'), step('b', 'hard_start')];
 
   it('keeps a tip about the hard start', () => {
-    expect(readTip({ card_id: 'b', text: ' Hi ' }, 'getTo', steps)).toEqual({ kind: 'getTo', cardId: 'b', text: 'Hi' });
+    expect(readTip({ tip_card_id: 'b', tip_text: ' Hi ' }, 'getTo', steps)).toEqual({ kind: 'getTo', cardId: 'b', text: 'Hi' });
   });
 
   it('accepts the first step only on a day with no hard start', () => {
-    expect(readTip({ card_id: 'a', text: 'Hi' }, 'getTo', steps)).toBeUndefined();
-    expect(readTip({ card_id: 'a', text: 'Hi' }, 'getTo', [step('a', 'handoff')])?.cardId).toBe('a');
+    expect(readTip({ tip_card_id: 'a', tip_text: 'Hi' }, 'getTo', steps)).toBeUndefined();
+    expect(readTip({ tip_card_id: 'a', tip_text: 'Hi' }, 'getTo', [step('a', 'handoff')])?.cardId).toBe('a');
   });
 
   it('drops a missing or empty tip', () => {
-    expect(readTip(undefined, 'getTo', steps)).toBeUndefined();
-    expect(readTip({ card_id: 'b', text: '  ' }, 'getTo', steps)).toBeUndefined();
+    expect(readTip({}, 'getTo', steps)).toBeUndefined();
+    expect(readTip({ tip_card_id: 'b', tip_text: '  ' }, 'getTo', steps)).toBeUndefined();
   });
 });
